@@ -128,7 +128,7 @@ def run_login_follow(username, password, target_user):
 def create_instagram_account(email_user, email_pass, ig_password, full_name, ig_username=None):
     global ACCOUNT_COUNT
     
-    # Jika user tidak mengisi, gunakan username acak pertama
+    # Jika username kosong, generate otomatis
     if not ig_username or not ig_username.strip():
         ig_username = generate_random_username(email_user)
 
@@ -136,7 +136,7 @@ def create_instagram_account(email_user, email_pass, ig_password, full_name, ig_
     proxy_str = get_proxy()
     proxy_config = {"server": proxy_str} if proxy_str else None
 
-    max_retry = 3
+    max_retry = 5
     attempt = 0
 
     with sync_playwright() as p:
@@ -151,78 +151,77 @@ def create_instagram_account(email_user, email_pass, ig_password, full_name, ig_
             print("[*] Membuka halaman pendaftaran Instagram...")
             page.goto("https://www.instagram.com/accounts/emailsignup/", timeout=60000)
             time.sleep(4)
-            
-            # 1. Isi Email/Phone
-            print("[*] Mengisi Mobile Number or Email...")
+
+            # 1. Mobile number or email
+            print("[*] 1. Mengisi Mobile number or email...")
             page.get_by_label("Mobile number or email").fill(email_user)
-            
-            # 2. Isi Full Name
-            print("[*] Mengisi Full Name...")
-            page.get_by_label("Full name").fill(full_name)
-            
-            # Loop untuk handle jika username tidak tersedia / sudah dipakai
-            while attempt < max_retry:
-                print(f"[*] Mencoba menggunakan username: {ig_username} (Percobaan {attempt+1}/{max_retry})")
+
+            # 2. Password
+            print("[*] 2. Mengisi Password...")
+            page.get_by_label("Password").fill(ig_password)
+
+            # 3. Birthday (Month, Day, Year) lalu klik Next
+            print(f"[*] 3. Mengisi Birthday (21+ tahun): {birthday['day']}-{birthday['month']}-{birthday['year']}")
+            try:
+                page.wait_for_selector("select[title='Month']", timeout=10000)
+                page.select_option("select[title='Month']", birthday['month'])
+                page.select_option("select[title='Day']", birthday['day'])
+                page.select_option("select[title='Year']", birthday['year'])
+                time.sleep(1)
                 
-                # 3. Isi Username
+                next_btn = page.get_by_role("button", name="Next")
+                if next_btn.is_visible(timeout=5000):
+                    next_btn.click()
+                    print("[*] Tombol Next birthday diklik.")
+                    time.sleep(3)
+            except Exception as e:
+                print(f"[-] Catatan form birthday: {e}")
+
+            # 4. Name (Full Name)
+            print("[*] 4. Mengisi Full Name...")
+            page.wait_for_selector("input[aria-label*='Full name']", timeout=10000)
+            page.get_by_label("Full name").fill(full_name)
+
+            # 5. Username (dengan loop pengecekan error username sudah digunakan)
+            while attempt < max_retry:
+                print(f"[*] 5. Mencoba Username: {ig_username} (Percobaan {attempt+1}/{max_retry})")
+                
                 username_field = page.get_by_label("Username")
                 username_field.click()
                 username_field.press("Control+A")
                 username_field.press("Backspace")
                 username_field.fill(ig_username)
                 
-                # 4. Isi Password
-                page.get_by_label("Password").fill(ig_password)
-                
                 time.sleep(1.5)
-                print("[*] Klik Sign up...")
-                page.get_by_role("button", name="Sign up").click()
-                time.sleep(3)
                 
-                # Cek apakah ada error username tidak tersedia
-                # Instagram biasanya menampilkan pesan error di bawah field username atau teks merah
+                # 6. Klik tombol Sign up / Submit setelah semua field lengkap
+                print("[*] 6. Klik tombol Sign up...")
+                page.get_by_role("button", name="Sign up").click()
+                time.sleep(4)
+                
+                # Cek apakah ada error "username not available / taken"
                 error_detected = False
                 try:
-                    # Cek teks error umum terkait username
                     page_content = page.content()
-                    if "not available" in page_content.lower() or "isn't available" in page_content.lower() or "taken" in page_content.lower():
+                    if any(err in page_content.lower() for err in ["not available", "isn't available", "taken", "already taken"]):
                         error_detected = True
                 except:
                     pass
                 
                 if error_detected:
                     attempt += 1
-                    print(f"[-] Username '{ig_username}' sudah dipakai! Mengenerate username baru...")
+                    print(f"[-] Username '{ig_username}' sudah digunakan! Mengenerate username baru...")
                     ig_username = generate_random_username(email_user)
                     time.sleep(2)
                 else:
-                    print(f"[+] Username '{ig_username}' tersedia!")
+                    print(f"[+] Username '{ig_username}' tersedia dan berhasil disubmit!")
                     break
             
             if attempt >= max_retry:
                 print("[-] Gagal mendapatkan username unik setelah beberapa kali percobaan.")
                 return
 
-            # 5. Form Tanggal Lahir (Horizontal Selectors: Month, Day, Year)
-            try:
-                print(f"[*] Mengisi tanggal lahir acak (21+ tahun): {birthday['day']}-{birthday['month']}-{birthday['year']}")
-                page.wait_for_selector("select[title='Month']", timeout=12000)
-                page.select_option("select[title='Month']", birthday['month'])
-                page.select_option("select[title='Day']", birthday['day'])
-                page.select_option("select[title='Year']", birthday['year'])
-                
-                time.sleep(1)
-                next_btn = page.get_by_role("button", name="Next")
-                if next_btn.is_visible(timeout=5000):
-                    next_btn.click()
-                    print("[*] Tombol Next tanggal lahir diklik.")
-            except Exception as e:
-                print(f"[-] Catatan pada form birthday: {e}")
-                try:
-                    page.get_by_role("button", name="Next").click(timeout=3000)
-                except: pass
-            
-            # 6. Tunggu halaman verifikasi kode OTP email
+            # 7. Tunggu halaman verifikasi kode OTP email
             print("[*] Menunggu halaman verifikasi kode OTP...")
             page.wait_for_selector("input[name='email_confirmation_code']", timeout=35000)
             
@@ -252,7 +251,7 @@ def create_instagram_account(email_user, email_pass, ig_password, full_name, ig_
 if __name__ == "__main__":
     load_proxies()
     
-    while ThreadLoop := True:
+    while True:
         print("\n" + "="*30)
         print("   INSTA BOT ULTIMATE MENU   ")
         print("="*30)
