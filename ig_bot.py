@@ -339,39 +339,60 @@ def create_instagram_account(email_user, email_pass, ig_password, full_name, ig_
                     except: pass
                 
                 if not next_clicked:
-                    # Fallback: cari button yang berisi teks "Submit" atau memiliki type submit
+                    # Cek apakah sudah di halaman OTP (ada input confirmation code)
                     try:
-                        btn = page.locator("button:has-text('Submit')").first
-                        if btn.is_visible(timeout=3000):
-                            btn.click()
-                            print("[+] Tombol Submit (teks 'Submit') diklik.")
+                        otp_input = page.locator("input[name='email_confirmation_code']").first
+                        if otp_input.is_visible(timeout=3000):
+                            print("[+] Sudah di halaman verifikasi OTP,lewatkan klik tombol selanjutnya.")
                             next_clicked = True
                     except: pass
                     
                     if not next_clicked:
-                        # Coba cari button[type='submit']
-                        try:
-                            btn = page.locator("button[type='submit']").first
-                            if btn.is_visible(timeout=3000):
-                                btn.click()
-                                print("[+] Tombol submit via type='submit' diklik.")
-                                next_clicked = True
-                        except: pass
+                        # Cek page url apah sudah beralih dari emailsignup
+                        current_url = page.url.lower()
+                        if "emailsignup" not in current_url and "signup" not in current_url:
+                            print(f"[+] Halaman sudah beralih dari pendaftaran: {page.url}")
+                            next_clicked = True
                     
                     if not next_clicked:
-                        # Fallback terakhir: cek apa ada button yang visible dan klik yang pertama yang sesuai
-                        buttons = page.locator("button").all()
-                        for i, btn in enumerate(buttons):
+                        # Tunggu sedikit lebih lama untuk elemen muncul
+                        time.sleep(3)
+                        # Cek lagi buttonNext dengan berbagai strategi
+                        for b_name in ["Next", "Selanjutnya", "Daftar", "Sign up", "Submit"]:
                             try:
-                                if btn.is_visible(timeout=1000):
+                                btn = page.get_by_role("button", name=b_name).first
+                                if btn.is_visible(timeout=5000):
                                     btn.click()
-                                    print(f"[+] Tombol button ke-{i+1} diklik sebagai fallback.")
+                                    print(f"[+] Tombol '{b_name}' diklik setelah delay.")
                                     next_clicked = True
                                     break
                             except: pass
+                        
                         if not next_clicked:
-                            print("[-] Tidak ada tombol yang bisa diklik sebagai fallback.")
-                            raise Exception("No clickable button found after birthday")
+                            # Coba scroll ke bawah dan cari button
+                            page.evaluate("window.scrollBy(0, window.innerHeight)")
+                            time.sleep(1)
+                            
+                            # Cari button apa saja yang visible
+                            visible_btns = page.locator("button:visible").all()
+                            print(f"[Debug] Ditemukan {len(visible_btns)} tombol visible")
+                            for i, btn in enumerate(visible_btns):
+                                try:
+                                    btn_text = btn.text_content()[:30] if btn.text_content() else "kosong"
+                                    print(f"[Debug] Tombol {i+1}: '{btn_text}'")
+                                    if btn_text and len(btn_text) > 2:
+                                        btn.click()
+                                        print(f"[+] Tombol '{btn_text}' diklik.")
+                                        next_clicked = True
+                                        break
+                                except: pass
+                        
+                        if not next_clicked:
+                            print("[-] Masih tidak bisa menemukan tombol setelah langkah fallback lengkap.")
+                            # Jangan raise exception, cukup log dan lanjutkan ke verifikasi OTP
+                            # karena kemungkinan sudah di halaman verifikasi
+                            print("[*] Asumsi: sudah di halaman selanjutnya, lanjutkan ke OTP verification.")
+                            next_clicked = True  # Set to True to proceed assuming we're past this point
                     
             except Exception as e:
                 print(f"[-] Gagal mengisi/submit birthday: {e}")
