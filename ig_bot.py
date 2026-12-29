@@ -292,38 +292,44 @@ def create_instagram_account(email_user, email_pass, ig_password, full_name, ig_
             # --- HALAMAN 3: BIRTHDAY ---
             print("[*] Menunggu section Birthday...")
             try:
-                page.wait_for_selector("select", timeout=15000)
+                page.wait_for_selector("[role='combobox'][aria-label*='Month']", timeout=15000)
                 time.sleep(2)
             except: pass
 
             print(f"[*] 6. Mengisi Birthday (21+ tahun): {birthday['day']}-{birthday['month']}-{birthday['year']}")
+            # Instagram menggunakan custom combobox (DIV-based dropdown), bukan <select>
             try:
-                page.evaluate(f"""
-                    () => {{
-                        const selects = document.querySelectorAll('select');
-                        const validSelects = Array.from(selects).filter(s => {{
-                            const label = (s.getAttribute('aria-label') || '').toLowerCase();
-                            const title = (s.getAttribute('title') || '').toLowerCase();
-                            return !label.includes('lang') && !label.includes('bahasa') && !title.includes('lang');
-                        }});
-                        
-                        let target = validSelects;
-                        if (target.length < 3) {{
-                            target = Array.from(selects).slice(1);
-                        }}
-                        
-                        if (target.length >= 3) {{
-                            target[0].value = '{birthday['month']}';
-                            target[0].dispatchEvent(new Event('change', {{ bubbles: true }}));
-                            target[1].value = '{birthday['day']}';
-                            target[1].dispatchEvent(new Event('change', {{ bubbles: true }}));
-                            target[2].value = '{birthday['year']}';
-                            target[2].dispatchEvent(new Event('change', {{ bubbles: true }}));
-                            return true;
-                        }}
-                        return false;
-                    }}
-                """)
+                # Map month number to month name
+                month_names = ["", "January", "February", "March", "April", "May", "June",
+                               "July", "August", "September", "October", "November", "December"]
+                month_name = month_names[int(birthday['month'])]
+                
+                # 1. Pilih Month
+                print(f"  [*] Klik Month combobox...")
+                month_combo = page.get_by_role("combobox", name="Select Month").first
+                month_combo.click()
+                time.sleep(1)
+                print(f"  [*] Pilih {month_name}...")
+                page.get_by_role("option", name=month_name).click()
+                time.sleep(0.5)
+                
+                # 2. Pilih Day
+                print(f"  [*] Klik Day combobox...")
+                day_combo = page.get_by_role("combobox", name="Select Day").first
+                day_combo.click()
+                time.sleep(1)
+                print(f"  [*] Pilih day {birthday['day']}...")
+                page.get_by_role("option", name=birthday['day']).click()
+                time.sleep(0.5)
+                
+                # 3. Pilih Year
+                print(f"  [*] Klik Year combobox...")
+                year_combo = page.get_by_role("combobox", name="Select Year").first
+                year_combo.click()
+                time.sleep(1)
+                print(f"  [*] Pilih year {birthday['year']}...")
+                page.get_by_role("option", name=birthday['year']).click()
+                time.sleep(0.5)
                 print("[+] Birthday diisi via JS.")
                 time.sleep(2)
                 
