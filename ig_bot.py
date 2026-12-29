@@ -48,7 +48,7 @@ def get_proxy():
 def generate_random_username(email_user):
     name_part = email_user.split('@')[0]
     clean_name = re.sub(r'[^a-zA-Z0-9]', '', name_part)
-    suffixes = [str(random.randint(100, 9999)), str(random.randint(1980, 2010)), "_off", ".official"]
+    suffixes = [str(random.randint(100, 9999)), str(random.randint(1980, 2010)), "_off", ".official", "_id", ".real"]
     return f"{clean_name[:10]}{random.choice(suffixes)}"
 
 def generate_random_birthday():
@@ -128,17 +128,18 @@ def run_login_follow(username, password, target_user):
 def create_instagram_account(email_user, email_pass, ig_password, full_name, ig_username=None):
     global ACCOUNT_COUNT
     
-    # Jika username kosong, buat secara otomatis
+    # Jika user tidak mengisi, gunakan username acak pertama
     if not ig_username or not ig_username.strip():
         ig_username = generate_random_username(email_user)
-        print(f"[*] Username acak dibuat otomatis: {ig_username}")
 
     birthday = generate_random_birthday()
     proxy_str = get_proxy()
     proxy_config = {"server": proxy_str} if proxy_str else None
 
+    max_retry = 3
+    attempt = 0
+
     with sync_playwright() as p:
-        # headless=False agar user bisa melihat proses otomatisasi berjalan
         browser = p.chromium.launch(headless=False, proxy=proxy_config, ignore_default_args=["--enable-automation"])
         context = browser.new_context(
             user_agent="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36",
@@ -149,9 +150,9 @@ def create_instagram_account(email_user, email_pass, ig_password, full_name, ig_
         try:
             print("[*] Membuka halaman pendaftaran Instagram...")
             page.goto("https://www.instagram.com/accounts/emailsignup/", timeout=60000)
-            time.sleep(4) # Tunggu elemen DOM dimuat React
+            time.sleep(4)
             
-            # 1. Isi Email/Phone menggunakan label bener Instagram
+            # 1. Isi Email/Phone
             print("[*] Mengisi Mobile Number or Email...")
             page.get_by_label("Mobile number or email").fill(email_user)
             
@@ -159,20 +160,49 @@ def create_instagram_account(email_user, email_pass, ig_password, full_name, ig_
             print("[*] Mengisi Full Name...")
             page.get_by_label("Full name").fill(full_name)
             
-            # 3. Isi Username
-            print("[*] Mengisi Username...")
-            page.get_by_label("Username").fill(ig_username)
+            # Loop untuk handle jika username tidak tersedia / sudah dipakai
+            while attempt < max_retry:
+                print(f"[*] Mencoba menggunakan username: {ig_username} (Percobaan {attempt+1}/{max_retry})")
+                
+                # 3. Isi Username
+                username_field = page.get_by_label("Username")
+                username_field.click()
+                username_field.press("Control+A")
+                username_field.press("Backspace")
+                username_field.fill(ig_username)
+                
+                # 4. Isi Password
+                page.get_by_label("Password").fill(ig_password)
+                
+                time.sleep(1.5)
+                print("[*] Klik Sign up...")
+                page.get_by_role("button", name="Sign up").click()
+                time.sleep(3)
+                
+                # Cek apakah ada error username tidak tersedia
+                # Instagram biasanya menampilkan pesan error di bawah field username atau teks merah
+                error_detected = False
+                try:
+                    # Cek teks error umum terkait username
+                    page_content = page.content()
+                    if "not available" in page_content.lower() or "isn't available" in page_content.lower() or "taken" in page_content.lower():
+                        error_detected = True
+                except:
+                    pass
+                
+                if error_detected:
+                    attempt += 1
+                    print(f"[-] Username '{ig_username}' sudah dipakai! Mengenerate username baru...")
+                    ig_username = generate_random_username(email_user)
+                    time.sleep(2)
+                else:
+                    print(f"[+] Username '{ig_username}' tersedia!")
+                    break
             
-            # 4. Isi Password
-            print("[*] Mengisi Password...")
-            page.get_by_label("Password").fill(ig_password)
-            
-            print(f"[*] Mengirim form pendaftaran untuk {ig_username}...")
-            time.sleep(2)
-            
-            # Klik tombol Sign up / Submit
-            page.get_by_role("button", name="Sign up").click()
-            
+            if attempt >= max_retry:
+                print("[-] Gagal mendapatkan username unik setelah beberapa kali percobaan.")
+                return
+
             # 5. Form Tanggal Lahir (Horizontal Selectors: Month, Day, Year)
             try:
                 print(f"[*] Mengisi tanggal lahir acak (21+ tahun): {birthday['day']}-{birthday['month']}-{birthday['year']}")
@@ -181,7 +211,6 @@ def create_instagram_account(email_user, email_pass, ig_password, full_name, ig_
                 page.select_option("select[title='Day']", birthday['day'])
                 page.select_option("select[title='Year']", birthday['year'])
                 
-                # Klik tombol Next setelah mengisi tanggal lahir
                 time.sleep(1)
                 next_btn = page.get_by_role("button", name="Next")
                 if next_btn.is_visible(timeout=5000):
@@ -223,7 +252,7 @@ def create_instagram_account(email_user, email_pass, ig_password, full_name, ig_
 if __name__ == "__main__":
     load_proxies()
     
-    while True:
+    while ThreadLoop := True:
         print("\n" + "="*30)
         print("   INSTA BOT ULTIMATE MENU   ")
         print("="*30)
