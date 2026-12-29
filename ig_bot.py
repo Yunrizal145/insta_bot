@@ -59,36 +59,164 @@ def generate_random_birthday():
     day = str(random.randint(1, 28))
     return {"day": day, "month": month, "year": str(year)}
 
-# --- GMAIL IMAP OTP ---
-def get_instagram_otp(email_user, email_pass):
-    print("[*] Menghubungkan ke Gmail untuk mengambil OTP...")
-    try:
-        time.sleep(20)
-        mail = imaplib.IMAP4_SSL("imap.gmail.com")
-        mail.login(email_user, email_pass)
-        mail.select("inbox")
-        status, messages = mail.search(None, '(FROM "no-reply@mail.instagram.com")')
-        if status == 'OK':
-            mail_ids = messages[0].split()
-            if mail_ids:
-                latest_id = mail_ids[-1]
-                status, data = mail.fetch(latest_id, "(RFC822)")
-                for response_part in data:
-                    if isinstance(response_part, tuple):
-                        msg = email.message_from_bytes(response_part[1])
-                        body = ""
-                        if msg.is_multipart():
-                            for part in msg.walk():
-                                if part.get_content_type() == "text/plain":
-                                    body = part.get_payload(decode=True).decode()
-                        else:
-                            body = msg.get_payload(decode=True).decode()
-                        otp = re.search(r"(\d{6})", body)
-                        if otp: return otp.group(1)
-        mail.logout()
-    except Exception as e:
-        print(f"[-] Error mengambil OTP: {e}")
-    return None
+# --- GMAIL OTP menggunakan Browser Automation ---
+def get_instagram_otp(email_user, email_pass, browser_context=None, timeout=120):
+    """
+    Ambil OTP Instagram dari Gmail menggunakan browser automation
+    
+    Args:
+        email_user: Gmail email address
+        email_pass: Gmail app password
+        browser_context: Playwright browser context (optional, untuk share cookies)
+        timeout: Max waktu mencari OTP (detik)
+    
+    Returns:
+        OTP code (6 digits) atau None
+    """
+    print(f"\n[*] Mengambil OTP dari Gmail ({email_user})...")
+    
+    with sync_playwright() as p:
+        try:
+            browser = p.chromium.launch(headless=True)
+            context = browser.new_context(
+                user_agent="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36"
+            )
+            page = context.new_page()
+            
+            # Buka Gmail
+            print("[*] Membuka Gmail...")
+            page.goto("https://gmail.com/", timeout=60000)
+            page.wait_for_load_state("networkidle", timeout=30000)
+            time.sleep(3)
+            
+            # Check login
+            try:
+                inbox_link = page.locator("text=Inbox").first
+                if inbox_link.is_visible(timeout=5000):
+                    print("[+] Sudah login di Gmail")
+            except:
+                print("[*] Gmail memerlukan login...")
+                
+                # Click sign in
+                try:
+                    page.locator("text=Sign in").first.click()
+                    time.sleep(2)
+                except:
+                    pass
+                
+                # Input email
+                print(f"[*] Login: {email_user}")
+                email_input = page.locator("input[type='email']").first
+                email_input.click()
+                email_input.type(email_user, delay=50)
+                time.sleep(1)
+                
+                # Click Next
+                next_btn = page.locator("button:has-text('Next')").first
+                next_btn.click()
+                time.sleep(3)
+                
+                # Input password
+                print("[*] Input password...")
+                pw_input = page.locator("input[type='password']").first
+                pw_input.click()
+                pw_input.type(email_pass, delay=50)
+                time.sleep(1)
+                
+                # Click Next
+                page.locator("button:has-text('Next')").first.click()
+                time.sleep(5)
+            
+            # Wait for inbox
+            print("[*] Menunggu Gmail inbox...")
+            page.wait_for_selector("div[role='main']", timeout=15000)
+            time.sleep(3)
+            
+            # Refresh untuk email terbaru
+            print("[*] Refresh untuk email terbaru...")
+            page.evaluate("() => window.location.reload()")
+            time.sleep(5)
+            
+            # Cari email
+            print("[*] Mencari email dari Instagram...")
+            otp_code = None
+            start_time = time.time()
+            
+            while time.time() - start_time < timeout and not otp_code:
+                try:
+                    # Find emails
+                    email_rows = page.locator("tr[role='link']").all()
+                    print(f"[DEBUG] Total emails: {len(email_rows)}")
+                    
+                    for i, row in enumerate(email_rows[:20]):
+                        try:
+                            row_text = row.inner_text()
+                            
+                            # Check Instagram keywords
+                            if any(kw in row_text.lower() for kw in ["instagram", "verify", "otp", "code", "confirm"]):
+                                print(f"[!] Email #{i+1}: {row_text[:70]}")
+                                
+                                # Click to open
+                                row.click()
+                                time.sleep(2)
+                                
+                                # Get body
+                                body = page.locator("div[role='main']").inner_text()
+                                print(f"[DEBUG] Email content (first 300 chars):\n{body[:300]}\n")
+                                
+                                # Extract 6-digit code
+                                match = re.search(r'\b(\d{6})\b', body)
+                                if match:
+                                    otp_code = match.group(1)
+                                    print(f"[✓✓✓] OTP FOUND: {otp_code}")
+                                    break
+                                
+                                # Try patterns
+                                for pattern in [r'code[:\s]+(\d{6})', r'otp[:\s]+(\d{6})', r'confirm[:\s]+(\d{6})']:
+                                    m = re.search(pattern, body, re.IGNORECASE)
+                                    if m:
+                                        otp_code = m.group(1)
+                                        print(f"[✓] OTP: {otp_code}")
+                                        break
+                                
+                                if otp_code:
+                                    break
+                                
+                                # Back
+                                page.evaluate("() => window.history.back()")
+                                time.sleep(2)
+                        except:
+                            pass
+                    
+                    if otp_code:
+                        break
+                    
+                    # Retry
+                    print(f"[*] OTP belum ketemu, retry dalam 5 detik...")
+                    time.sleep(5)
+                    page.evaluate("() => window.location.reload()")
+                    time.sleep(3)
+                    
+                except Exception as e:
+                    print(f"[!] Error: {e}")
+                    time.sleep(5)
+            
+            page.close()
+            context.close()
+            browser.close()
+            
+            if otp_code:
+                print(f"[✓] OTP berhasil diambil: {otp_code}")
+                return otp_code
+            else:
+                print("[-] OTP timeout/not found")
+                return None
+                
+        except Exception as e:
+            print(f"[-] Error: {e}")
+            import traceback
+            traceback.print_exc()
+            return None
 
 # --- FLOW 1: LOGIN & FOLLOW ---
 def run_login_follow(username, password, target_user):
