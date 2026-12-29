@@ -13,7 +13,8 @@ PROXIES = []
 ACCOUNT_COUNT = 0
 ROTATION_LIMIT = 3
 PROXY_FILE = "proxies.txt"
-GITHUB_PROXY_URL = "https://raw.githubusercontent.com/iplocate/free-proxy-list/main/all-proxies.txt"
+# PetaniProxy local gateway - ganti dari GitHub proxy list
+GITHUB_PROXY_URL = "http://127.0.0.1:8888"
 
 def update_proxies_from_github():
     print(f"[*] Mengambil proxy terbaru dari: {GITHUB_PROXY_URL}")
