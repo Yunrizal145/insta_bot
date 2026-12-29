@@ -160,48 +160,41 @@ def create_instagram_account(email_user, email_pass, ig_password, full_name, ig_
             page.get_by_label("Password").fill(ig_password)
             time.sleep(2)
 
-            # 3. Birthday (Month, Day, Year) - Menggunakan filter ketat untuk menghindari selector bahasa
+            # 3. Birthday (Month, Day, Year) - Perbaikan robust via JS & indeks (mengabaikan language selector)
             print(f"[*] 3. Mengisi Birthday (21+ tahun): {birthday['day']}-{birthday['month']}-{birthday['year']}")
-            birthday_filled = False
-            
             try:
-                # Cari elemen select yang BUKAN language switcher (tidak ada aria-label bahasa)
-                # Di form registrasi IG, select birthday biasanya memiliki title/name atau urutan spesifik di dalam form container
                 time.sleep(2)
-                
-                # Coba cari select dengan title atau title-like atau query semua select kecuali language
-                all_selects = page.locator("select")
-                form_selects = []
-                for i in range(all_selects.count()):
-                    sel = all_selects.nth(i)
-                    aria = sel.get_attribute("aria-label") or ""
-                    if "language" not in aria.lower() and "bahasa" not in aria.lower():
-                        form_selects.append(sel)
-                
-                if len(form_selects) >= 3:
-                    form_selects[0].select_option(birthday['month'])
-                    print("[+] Birthday Month terpilih.")
-                    time.sleep(0.5)
-                    
-                    form_selects[1].select_option(birthday['day'])
-                    print("[+] Birthday Day terpilih.")
-                    time.sleep(0.5)
-                    
-                    form_selects[2].select_option(birthday['year'])
-                    print("[+] Birthday Year terpilih.")
-                    birthday_filled = True
-                else:
-                    # Fallback jika kurang dari 3, coba ambil elemen select berurutan di dalam main container
-                    print("[-] Mencoba fallback selector birthday...")
-                    page.locator("span select, div select").first.select_option(birthday['month'])
-                    time.sleep(0.5)
-                    page.locator("span select, div select").nth(1).select_option(birthday['day'])
-                    time.sleep(0.5)
-                    page.locator("span select, div select").nth(2).select_option(birthday['year'])
-                    birthday_filled = True
-                    print("[+] Birthday diisi via container select fallback.")
+                # Eksekusi JavaScript langsung di browser untuk isi birthday, aman dari masalah locator language select
+                page.evaluate(f"""
+                    () => {{
+                        const selects = document.querySelectorAll('select');
+                        const validSelects = Array.from(selects).filter(s => {{
+                            const label = (s.getAttribute('aria-label') || '').toLowerCase();
+                            const title = (s.getAttribute('title') || '').toLowerCase();
+                            return !label.includes('lang') && !label.includes('bahasa') && !title.includes('lang');
+                        }});
+                        
+                        // Jika validSelects kurang dari 3, ambil semua select mulai dari indeks ke-1 (indeks 0 biasanya language)
+                        let target = validSelects;
+                        if (target.length < 3) {{
+                            target = Array.from(selects).slice(1);
+                        }}
+                        
+                        if (target.length >= 3) {{
+                            target[0].value = '{birthday['month']}';
+                            target[0].dispatchEvent(new Event('change', {{ bubbles: true }}));
+                            target[1].value = '{birthday['day']}';
+                            target[1].dispatchEvent(new Event('change', {{ bubbles: true }}));
+                            target[2].value = '{birthday['year']}';
+                            target[2].dispatchEvent(new Event('change', {{ bubbles: true }}));
+                            return true;
+                        }}
+                        return false;
+                    }}
+                """)
+                print("[+] Birthday berhasil diisi via JS injection.")
             except Exception as e:
-                print(f"[-] Gagal mengisi birthday otomatis: {e}")
+                print(f"[-] Gagal mengisi birthday via JS: {e}")
 
             # 4. Full Name
             print("[*] 4. Mengisi Full Name...")
@@ -355,7 +348,7 @@ if __name__ == "__main__":
             run_login_follow(u, p, t)
         
         elif choice == "2":
-            print("\n--- Setup Create Account ---")
+            print("\n--- Setup Create Account ---: ")
             gm_user = input("Gmail Email: ")
             gm_pass = input("Gmail App Password: ")
             ig_pw = input("Set Password IG Baru: ")
