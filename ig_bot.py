@@ -16,6 +16,108 @@ PROXY_FILE = "proxies.txt"
 # PetaniProxy local gateway - ganti dari GitHub proxy list
 GITHUB_PROXY_URL = "http://127.0.0.1:8888"
 
+def test_proxy(proxy_url, timeout=10):
+    """Test apakah proxy bekerja dengan request ke httpbin.org"""
+    try:
+        proxy_handler = urllib.request.ProxyHandler({
+            'http': proxy_url,
+            'https': proxy_url
+        })
+        opener = urllib.request.build_opener(proxy_handler)
+        opener.addheaders = [('User-Agent', 'Mozilla/5.0')]
+        
+        response = opener.open('https://httpbin.org/ip', timeout=timeout)
+        result = response.read().decode('utf-8')
+        return True, result
+    except Exception as e:
+        return False, str(e)
+
+def scrape_proxydb_net():
+    """Scrape proxy dari ProxyDB.net (SOCKS5, Elite, US)"""
+    print("[*] Scraping proxy dari ProxyDB.net...")
+    proxies = []
+    
+    try:
+        import re
+        url = "https://proxydb.net/?protocol=socks5&anonlvl=4&country=US"
+        
+        req = urllib.request.Request(url, headers={
+            'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36'
+        })
+        
+        with urllib.request.urlopen(req, timeout=30) as response:
+            html = response.read().decode('utf-8')
+            
+            # Pattern untuk extract proxy dari table
+            # Format: <td>IP:PORT</td> atau bisa dalam bentuk lain
+            # ProxyDB biasanya menampilkan dalam format yang perlu di-decode
+            
+            # Cari semua IP:PORT pattern
+            ip_pattern = r'(\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}):(\d{2,5})'
+            matches = re.findall(ip_pattern, html)
+            
+            if matches:
+                for ip, port in matches:
+                    proxy = f"socks5://{ip}:{port}"
+                    if proxy not in proxies:
+                        proxies.append(proxy)
+                
+                print(f"[+] Ditemukan {len(proxies)} proxy dari ProxyDB.net")
+            else:
+                print("[!] Tidak ada proxy ditemukan dalam HTML")
+                
+    except Exception as e:
+        print(f"[!] Error scraping ProxyDB.net: {e}")
+    
+    return proxies
+
+def update_proxies_from_proxydb():
+    """Update proxy list dari ProxyDB.net dengan testing"""
+    print("\n" + "="*50)
+    print("   PROXY SCRAPER & TESTER - ProxyDB.net")
+    print("="*50)
+    
+    # Scrape proxies
+    proxies = scrape_proxydb_net()
+    
+    if not proxies:
+        print("[!] Tidak ada proxy ditemukan")
+        return []
+    
+    print(f"\n[*] Testing {len(proxies)} proxy...")
+    print("[*] Ini akan memakan waktu beberapa menit...\n")
+    
+    valid_proxies = []
+    
+    for i, proxy in enumerate(proxies, 1):
+        print(f"[{i}/{len(proxies)}] Testing {proxy}...", end=" ")
+        
+        is_valid, result = test_proxy(proxy, timeout=15)
+        
+        if is_valid:
+            print("✓ WORKS")
+            valid_proxies.append(proxy)
+        else:
+            error_msg = result[:50] if len(result) > 50 else result
+            print(f"✗ FAILED - {error_msg}")
+    
+    print("\n" + "="*50)
+    print(f"[+] Valid proxies: {len(valid_proxies)}/{len(proxies)}")
+    print("="*50)
+    
+    if valid_proxies:
+        with open(PROXY_FILE, "w") as f:
+            f.write('\n'.join(valid_proxies))
+        print(f"[+] Saved to {PROXY_FILE}")
+        
+        print("\n[Valid Proxies:]")
+        for proxy in valid_proxies:
+            print(f"  - {proxy}")
+    else:
+        print("[!] Tidak ada proxy yang valid")
+    
+    return valid_proxies
+
 def update_proxies_from_github():
     print(f"[*] Mengambil proxy terbaru dari: {GITHUB_PROXY_URL}")
     try:
@@ -734,7 +836,23 @@ if __name__ == "__main__":
                 create_instagram_account(gm_user, gm_pass, ig_pw, f_name, ig_un)
             
             elif choice == "3":
-                PROXIES = update_proxies_from_github()
+                print("\n" + "="*40)
+                print("   PROXY UPDATE MENU")
+                print("="*40)
+                print("1. Update dari GitHub proxy list")
+                print("2. Scrape & Test dari ProxyDB.net")
+                print("0. Kembali")
+                
+                proxy_choice = input("\nPilih sumber proxy (0-2): ")
+                
+                if proxy_choice == "1":
+                    PROXIES = update_proxies_from_github()
+                elif proxy_choice == "2":
+                    PROXIES = update_proxies_from_proxydb()
+                elif proxy_choice == "0":
+                    pass
+                else:
+                    print("[!] Pilihan tidak valid.")
                 
             elif choice == "0":
                 print("Selesai.")
