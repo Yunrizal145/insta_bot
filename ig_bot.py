@@ -1,9 +1,11 @@
+import sys
 import time
 import random
 import re
 import imaplib
 import email
 import urllib.request
+import sys
 from playwright.sync_api import sync_playwright
 
 # --- KONFIGURASI PROXY ---
@@ -140,7 +142,7 @@ def create_instagram_account(email_user, email_pass, ig_password, full_name, ig_
     attempt = 0
 
     with sync_playwright() as p:
-        browser = p.chromium.launch(headless=False, proxy=proxy_config, ignore_default_args=["--enable-automation"])
+        browser = p.chromium.launch(headless=True, proxy=proxy_config, ignore_default_args=["--enable-automation"])
         context = browser.new_context(
             user_agent="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36",
             ignore_https_errors=True
@@ -337,8 +339,39 @@ def create_instagram_account(email_user, email_pass, ig_password, full_name, ig_
                     except: pass
                 
                 if not next_clicked:
-                    page.locator("button").last.click()
-                    print("[+] Tombol terakhir diklik sebagai fallback Next.")
+                    # Fallback: cari button yang berisi teks "Submit" atau memiliki type submit
+                    try:
+                        btn = page.locator("button:has-text('Submit')").first
+                        if btn.is_visible(timeout=3000):
+                            btn.click()
+                            print("[+] Tombol Submit (teks 'Submit') diklik.")
+                            next_clicked = True
+                    except: pass
+                    
+                    if not next_clicked:
+                        # Coba cari button[type='submit']
+                        try:
+                            btn = page.locator("button[type='submit']").first
+                            if btn.is_visible(timeout=3000):
+                                btn.click()
+                                print("[+] Tombol submit via type='submit' diklik.")
+                                next_clicked = True
+                        except: pass
+                    
+                    if not next_clicked:
+                        # Fallback terakhir: cek apa ada button yang visible dan klik yang pertama yang sesuai
+                        buttons = page.locator("button").all()
+                        for i, btn in enumerate(buttons):
+                            try:
+                                if btn.is_visible(timeout=1000):
+                                    btn.click()
+                                    print(f"[+] Tombol button ke-{i+1} diklik sebagai fallback.")
+                                    next_clicked = True
+                                    break
+                            except: pass
+                        if not next_clicked:
+                            print("[-] Tidak ada tombol yang bisa diklik sebagai fallback.")
+                            raise Exception("No clickable button found after birthday")
                     
             except Exception as e:
                 print(f"[-] Gagal mengisi/submit birthday: {e}")
