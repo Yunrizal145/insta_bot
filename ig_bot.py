@@ -141,15 +141,16 @@ def create_instagram_account(email_user, email_pass, ig_password, full_name, ig_
     proxy_config = {"server": proxy_str} if proxy_str else None
 
     with sync_playwright() as p:
-        browser = p.chromium.launch(headless=True, proxy=proxy_config)
+        browser = p.chromium.launch(headless=True, proxy=proxy_config, ignore_default_args=["--enable-automation"])
         context = browser.new_context(
-            user_agent="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36"
+            user_agent="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36",
+            ignore_https_errors=True
         )
         page = context.new_page()
         
         try:
             print("[*] Membuka halaman pendaftaran Instagram...")
-            page.goto("https://www.instagram.com/accounts/emailsignup/", timeout=60000)
+            page.goto("https://www.instagram.com/accounts/emailsignup/", timeout=60000, wait_until="domcontentloaded")
             
             # 1. Isi Email/Phone
             page.wait_for_selector("input[name='emailOrPhone']", timeout=15000)
