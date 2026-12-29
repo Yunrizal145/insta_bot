@@ -124,7 +124,7 @@ def run_login_follow(username, password, target_user):
         finally:
             browser.close()
 
-# --- FLOW 2: CREATE ACCOUNT ---
+# --- FLOW 2: CREATE ACCOUNT (WIZARD URUTAN BENAR) ---
 def create_instagram_account(email_user, email_pass, ig_password, full_name, ig_username=None):
     global ACCOUNT_COUNT
     
@@ -150,90 +150,29 @@ def create_instagram_account(email_user, email_pass, ig_password, full_name, ig_
         try:
             print("[*] Membuka halaman pendaftaran Instagram...")
             page.goto("https://www.instagram.com/accounts/emailsignup/", timeout=60000)
-            time.sleep(4)
+            time.sleep(5)
+
+            # --- HALAMAN 1: FORM UTAMA (Email, Password, Name, Username) ---
+            print("[*] Mengisi form utama pendaftaran...")
 
             # 1. Mobile number or email
-            print("[*] 1. Mengisi Mobile number or email...")
+            print("[*] - Mengisi Mobile number or email...")
             page.get_by_label("Mobile number or email").fill(email_user)
 
             # 2. Password
-            print("[*] 2. Mengisi Password...")
+            print("[*] - Mengisi Password...")
             page.get_by_label("Password").fill(ig_password)
-            time.sleep(3) # Tunggu render birthday dropdowns
 
-            # 3. Birthday (Month, Day, Year) via select elements
-            print(f"[*] 3. Mengisi Birthday (21+ tahun): {birthday['day']}-{birthday['month']}-{birthday['year']}")
+            # 3. Full Name
+            print("[*] - Mengisi Full Name...")
             try:
-                # Menunggu select pertama muncul
-                page.wait_for_selector("select", timeout=10000)
-                selects = page.locator("select")
-                if selects.count() >= 3:
-                    selects.nth(0).select_option(birthday['month'])
-                    time.sleep(0.5)
-                    selects.nth(1).select_option(birthday['day'])
-                    time.sleep(0.5)
-                    selects.nth(2).select_option(birthday['year'])
-                    print("[+] Birthday dropdown (Month, Day, Year) sukses diisi.")
-                else:
-                    print("[-] Dropdown birthday kurang dari 3.")
-            except Exception as e:
-                print(f"[-] Gagal mengisi birthday: {e}")
-
-            # Klik tombol Next setelah mengisi birthday
-            try:
-                next_btn = page.get_by_role("button", name="Next")
-                if next_btn.is_visible(timeout=5000):
-                    next_btn.click()
-                    print("[*] Tombol Next birthday diklik.")
-                    time.sleep(4)
+                page.get_by_label("Full name").fill(full_name)
             except:
-                try:
-                    page.click("button:has-text('Next')")
-                    time.sleep(4)
-                except: pass
+                page.locator("input[aria-label*='Full name']").first.fill(full_name)
 
-            # 4. Name (Full Name) - Memastikan mencari input text yang benar untuk nama
-            print("[*] 4. Mengisi Full Name...")
-            time.sleep(2)
-            
-            full_name_filled = False
-            # Coba cari berdasarkan get_by_label atau aria-label atau placeholder khusus nama
-            try:
-                fn_field = page.get_by_label("Full name")
-                if fn_field.is_visible(timeout=3000):
-                    fn_field.fill(full_name)
-                    full_name_filled = True
-                    print("[+] Full Name terisi via get_by_label.")
-            except: pass
-
-            if not full_name_filled:
-                try:
-                    fn_field = page.locator("input[aria-label*='Full name']").first
-                    if fn_field.is_visible(timeout=3000):
-                        fn_field.fill(full_name)
-                        full_name_filled = True
-                        print("[+] Full Name terisi via aria-label.")
-                except: pass
-
-            if not full_name_filled:
-                # Cari input text yang kosong dan bukan email/password
-                try:
-                    text_inputs = page.locator("input[type='text']")
-                    for i in range(text_inputs.count()):
-                        inp = text_inputs.nth(i)
-                        # Pastikan bukan field email (yang sudah terisi)
-                        val = inp.input_value()
-                        if not val or val != email_user:
-                            inp.fill(full_name)
-                            full_name_filled = True
-                            print(f"[+] Full Name terisi via input text ke-{i+1}.")
-                            break
-                except Exception as e:
-                    print(f"[-] Gagal isi Full Name otomatis: {e}")
-
-            # 5. Username (dengan loop pengecekan error username sudah digunakan)
+            # 4. Username (dengan loop pengecekan error username sudah digunakan)
             while attempt < max_retry:
-                print(f"[*] 5. Mencoba Username: {ig_username} (Percobaan {attempt+1}/{max_retry})")
+                print(f"[*] - Mencoba Username: {ig_username} (Percobaan {attempt+1}/{max_retry})")
                 
                 try:
                     username_field = page.get_by_label("Username")
@@ -242,17 +181,16 @@ def create_instagram_account(email_user, email_pass, ig_password, full_name, ig_
                     username_field.press("Backspace")
                     username_field.fill(ig_username)
                 except:
-                    # Fallback cari input username
                     un_inputs = page.locator("input[aria-label*='Username']")
                     if un_inputs.count() > 0:
                         un_inputs.first.fill(ig_username)
 
                 time.sleep(1.5)
                 
-                # 6. Klik tombol Sign up / Submit setelah semua field lengkap
-                print("[*] 6. Klik tombol Sign up...")
+                # 5. Klik tombol Sign up / Submit setelah form utama lengkap
+                print("[*] - Klik tombol Sign up...")
                 page.get_by_role("button", name="Sign up").click()
-                time.sleep(4)
+                time.sleep(5)
                 
                 # Cek apakah ada error "username not available / taken"
                 error_detected = False
@@ -276,7 +214,36 @@ def create_instagram_account(email_user, email_pass, ig_password, full_name, ig_
                 print("[-] Gagal mendapatkan username unik setelah beberapa kali percobaan.")
                 return
 
-            # 7. Tunggu halaman verifikasi kode OTP email
+            # --- HALAMAN 2: BIRTHDAY (Tanggal Lahir) ---
+            print(f"[*] Berpindah ke halaman Birthday. Mengisi: {birthday['day']}-{birthday['month']}-{birthday['year']}")
+            time.sleep(4) # Tunggu halaman render
+            
+            birthday_filled = False
+            try:
+                page.wait_for_selector("select", timeout=10000)
+                selects = page.locator("select")
+                if selects.count() >= 3:
+                    selects.nth(0).select_option(birthday['month'])
+                    time.sleep(0.5)
+                    selects.nth(1).select_option(birthday['day'])
+                    time.sleep(0.5)
+                    selects.nth(2).select_option(birthday['year'])
+                    birthday_filled = True
+                    print("[+] Birthday dropdown berhasil diisi.")
+            except Exception as e:
+                print(f"[-] Gagal mengisi birthday otomatis: {e}")
+
+            # Klik tombol Next setelah mengisi birthday
+            try:
+                print("[*] Klik tombol Next pada form Birthday...")
+                next_btn = page.get_by_role("button", name="Next")
+                if next_btn.is_visible(timeout=5000):
+                    next_btn.click()
+                else:
+                    page.click("button:has-text('Next')")
+            except: pass
+
+            # --- HALAMAN 3: VERIFIKASI KODE OTP EMAIL ---
             print("[*] Menunggu halaman verifikasi kode OTP...")
             page.wait_for_selector("input[name='email_confirmation_code']", timeout=35000)
             
