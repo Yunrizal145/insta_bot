@@ -162,25 +162,70 @@ def create_instagram_account(email_user, email_pass, ig_password, full_name, ig_
 
             # 3. Birthday (Month, Day, Year) lalu klik Next
             print(f"[*] 3. Mengisi Birthday (21+ tahun): {birthday['day']}-{birthday['month']}-{birthday['year']}")
+            birthday_filled = False
+            
+            # Tunggu sebentar agar dropdown render
+            time.sleep(2)
+            
+            # Coba pilih berdasarkan tag select generik atau label
             try:
-                page.wait_for_selector("select[title='Month']", timeout=10000)
-                page.select_option("select[title='Month']", birthday['month'])
-                page.select_option("select[title='Day']", birthday['day'])
-                page.select_option("select[title='Year']", birthday['year'])
-                time.sleep(1)
-                
-                next_btn = page.get_by_role("button", name="Next")
-                if next_btn.is_visible(timeout=5000):
-                    next_btn.click()
-                    print("[*] Tombol Next birthday diklik.")
-                    time.sleep(3)
+                selects = page.locator("select")
+                if selects.count() >= 3:
+                    selects.nth(0).select_option(birthday['month'])
+                    time.sleep(0.5)
+                    selects.nth(1).select_option(birthday['day'])
+                    time.sleep(0.5)
+                    selects.nth(2).select_option(birthday['year'])
+                    birthday_filled = True
+                    print("[+] Dropdown Birthday (Month, Day, Year) berhasil diisi via index select!")
             except Exception as e:
-                print(f"[-] Catatan form birthday: {e}")
+                print(f"[-] Gagal isi via select index: {e}")
+
+            if birthday_filled:
+                try:
+                    next_btn = page.get_by_role("button", name="Next")
+                    if next_btn.is_visible(timeout=5000):
+                        next_btn.click()
+                        print("[*] Tombol Next birthday diklik.")
+                        time.sleep(3)
+                except: pass
+            else:
+                try:
+                    page.get_by_role("button", name="Next").click(timeout=3000)
+                    print("[*] Mengabaikan birthday detail, mencoba klik Next...")
+                    time.sleep(3)
+                except: pass
 
             # 4. Name (Full Name)
             print("[*] 4. Mengisi Full Name...")
-            page.wait_for_selector("input[aria-label*='Full name']", timeout=10000)
-            page.get_by_label("Full name").fill(full_name)
+            # Multi-selector untuk Full Name karena Instagram ganti atribut
+            full_name_sel = None
+            name_selectors = [
+                "input[aria-label*='Full name']",
+                "input[placeholder*='name']",
+                "input[name*='fullName']",
+                "input[data-testid*='fullname']",
+                "div[contenteditable='true'][data-placeholder*='name']"
+            ]
+            for sel in name_selectors:
+                try:
+                    locator = page.locator(sel)
+                    if locator.count() > 0 and locator.first.is_visible(timeout=3000):
+                        full_name_sel = locator.first
+                        print(f"[+] Ditemukan selector Full Name: {sel}")
+                        break
+                except: continue
+            
+            if full_name_sel:
+                full_name_sel.fill(full_name)
+                print("[+] Full Name terisi.")
+            else:
+                # Coba cari input text apa adanya dan isi manual
+                print("[-] Coba input manual Full Name...")
+                inputs = page.locator("input[type='text']")
+                if inputs.count() > 0:
+                    inputs.first.fill(full_name)
+                    print("[+] Manual isi input text pertama.")
 
             # 5. Username (dengan loop pengecekan error username sudah digunakan)
             while attempt < max_retry:
