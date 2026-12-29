@@ -20,12 +20,16 @@ def update_proxies_from_github():
     try:
         with urllib.request.urlopen(GITHUB_PROXY_URL) as response:
             content = response.read().decode('utf-8')
-            proxies = [line.strip() for line in content.split('\n') if line.strip()]
+            # Filter hanya HTTPS proxy
+            proxies = [line.strip() for line in content.split('\n') 
+                      if line.strip() and line.strip().startswith('https://')]
             if proxies:
                 with open(PROXY_FILE, "w") as f:
                     f.write('\n'.join(proxies))
-                print(f"[+] Berhasil memperbarui {len(proxies)} proxy ke {PROXY_FILE}.")
+                print(f"[+] Berhasil memperbarui {len(proxies)} HTTPS proxy ke {PROXY_FILE}.")
                 return proxies
+            else:
+                print("[!] Tidak ada HTTPS proxy ditemukan di list")
     except Exception as e:
         print(f"[!] Gagal mengambil proxy dari GitHub: {e}")
     return []
@@ -34,7 +38,9 @@ def load_proxies(file_path=PROXY_FILE):
     global PROXIES
     try:
         with open(file_path, "r") as f:
-            PROXIES = [line.strip() for line in f if line.strip()]
+            # Filter hanya HTTPS proxy
+            PROXIES = [line.strip() for line in f 
+                      if line.strip() and line.strip().startswith('https://')]
         if not PROXIES:
             PROXIES = update_proxies_from_github()
     except FileNotFoundError:
