@@ -149,17 +149,67 @@ def create_instagram_account(email_user, email_pass, ig_password, full_name, ig_
         
         try:
             print("[*] Membuka halaman pendaftaran Instagram...")
-            page.goto("https://www.instagram.com/accounts/emailsignup/", timeout=60000)
-            time.sleep(4)
-
+            
+            # --- PERBAIKAN: Masuki via halaman utama, lalu ke signup ---
+            # Buka Instagram utama terlebih dahulu untuk mendapatkan cookie/valid session
+            page.goto("https://www.instagram.com/", timeout=60000)
+            time.sleep(3)
+            
+            # Cari link pendaftaran atau langsung ke halaman signup
+            # Metode: klik menu "Daftar" atau langsung navigasi ke halaman emailsignup dengan redirect
+            page.goto("https://www.instagram.com/accounts/emailsignup/", timeout=60000, wait_until="domcontentloaded")
+            time.sleep(3)
+            
+            # Cek apakah berhasil masuk ke halaman signup
+            if "emailsignup" not in page.url.lower() and "signup" not in page.url.lower():
+                # Coba klik link daftar yang ada di halaman utama
+                print("[*] Mencari link Daftar di halaman utama...")
+                try:
+                    daftar_link = page.get_by_role("link", name="Daftar").first
+                    if daftar_link.is_visible(timeout=3000):
+                        daftar_link.click()
+                        time.sleep(3)
+                except:
+                    pass
+                
+                # Fallback: cari input email di halaman apa pun
+                print("[*] Mencoba input email di halaman saat ini...")
+            
+            # Tunggu elemen email muncul
+            try:
+                page.wait_for_selector("input[name='email']", timeout=15000) or \
+                page.wait_for_selector("input[type='text']", timeout=15000)
+                print("[+] Elemen input ditemukan.")
+            except:
+                print("[-] Tidak menemukan input email, lanjutkan dengan cara apa adanya.")
+            
             # 1. Mobile number or email
             print("[*] 1. Mengisi Mobile number or email...")
-            page.get_by_label("Mobile number or email").fill(email_user)
+            try:
+                email_field = page.get_by_label("Mobile number or email")
+                if email_field.is_visible(timeout=3000):
+                    email_field.fill(email_user)
+            except:
+                # Coba cari input text apa saja
+                try:
+                    inputs = page.locator("input[type='text'], input[type='email']")
+                    for i in range(inputs.count()):
+                        inp = inputs.nth(i)
+                        if inp.is_visible(timeout=2000):
+                            val = inp.input_value()
+                            if not val:  # input kosong
+                                inp.fill(email_user)
+                                break
+                except: pass
 
             # 2. Password
             print("[*] 2. Mengisi Password...")
-            page.get_by_label("Password").fill(ig_password)
-            time.sleep(2)
+            time.sleep(1.5)
+            try:
+                pw_field = page.get_by_label("Password")
+                if pw_field.is_visible(timeout=3000):
+                    pw_field.fill(ig_password)
+            except: pass
 
             # 3. Full Name
             print("[*] 3. Mengisi Full Name...")
@@ -215,25 +265,27 @@ def create_instagram_account(email_user, email_pass, ig_password, full_name, ig_
                 
                 time.sleep(5)
                 
-                # Periksa apakah masih di halaman yang sama (berarti ada error form)
-                # Jika sudah beralih ke section birthday, lanjutkan
-                if "emailsignup" not in page.url or page.locator("text=Birthday").is_visible(timeout=5000):
-                    print("[+] Berhasil beralih ke tahap selanjutnya.")
-                    break
+                # Periksa apakah terjadi error username
+                page_content = ""
+                try:
+                    page_content = page.content().lower()
+                except: pass
                 
-                # Jika masih di emailsignup, cek error username
-                page_content = page.content()
-                if any(err in page_content.lower() for err in ["not available", "isn't available", "taken", "already taken", "tidak tersedia"]):
+                if any(err in page_content for err in ["not available", "isn't available", "taken", "already taken", "tidak tersedia"]):
                     attempt += 1
                     print(f"[-] Username '{ig_username}' sudah digunakan! Mengenerate username baru...")
                     ig_username = generate_random_username(email_user)
                     time.sleep(2)
                 else:
-                    # Mungkin error lain (email limit, proxy, dsb)
-                    print("[-] Masih di halaman pendaftaran, mungkin ada error selain username atau tombol tidak merespon.")
-                    break
+                    # Cek apah sudah beralih ke section selanjutnya (biasanya birthday)
+                    if "birthday" in page_content or page.locator("text=Birthday").is_visible(timeout=3000):
+                        print("[+] Berhasil beralih ke tahap Birthday.")
+                        break
+                    else:
+                        # Masih di halaman sama, coba lanjut
+                        print("[-] Masih di halaman pendaftaran, coba lagi...")
             
-            # --- HALAMAN 3: BIRTHDAY (MUNCUL SETELAH SUBMIT PERTAMA) ---
+            # --- HALAMAN 3: BIRTHDAY ---
             print("[*] Menunggu section Birthday...")
             try:
                 page.wait_for_selector("select", timeout=15000)
@@ -315,7 +367,9 @@ def create_instagram_account(email_user, email_pass, ig_password, full_name, ig_
 
         except Exception as e:
             print(f"[-] Terjadi kesalahan fatal: {e}")
-            page.screenshot(path="create_error.png")
+            try:
+                page.screenshot(path="create_error.png")
+            except: pass
         finally:
             browser.close()
 
