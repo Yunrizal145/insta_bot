@@ -49,7 +49,7 @@ def load_proxies(file_path=PROXY_FILE):
 
 def get_proxy():
     global ACCOUNT_COUNT, PROXIES
-    if not PROXIES: return None
+    if PROXIES: return None
     proxy_index = (ACCOUNT_COUNT // ROTATION_LIMIT) % len(PROXIES)
     return PROXIES[proxy_index]
 
@@ -375,34 +375,13 @@ def create_instagram_account(email_user, email_pass, ig_password, full_name, ig_
 
                 time.sleep(1.5)
                 
-                # 5. Klik tombol Submit (Sign up / Daftar)
-                print("[*] 5. Klik tombol Submit (Sign up / Daftar)...")
-                clicked_success = False
+                # 5. Submit via Enter key (Instagram tidak selalu menampilkan button Sign up yang clickable)
+                print("[*] 5. Submit form via Enter key...")
+                username_field = page.get_by_label("Username")
+                username_field.press("Enter")
+                print("[+] Form submitted via Enter key")
                 
-                btn_names = ["Sign up", "Daftar", "Next", "Selanjutnya"]
-                for b_name in btn_names:
-                    try:
-                        btn = page.get_by_role("button", name=b_name).first
-                        if btn.is_visible(timeout=3000):
-                            btn.click()
-                            clicked_success = True
-                            print(f"[+] Tombol '{b_name}' berhasil diklik.")
-                            break
-                    except: pass
-                
-                if not clicked_success:
-                    try:
-                        page.locator("button[type='submit']").click()
-                        clicked_success = True
-                        print("[+] Tombol submit diklik via type='submit'.")
-                    except:
-                        try:
-                            page.locator("form button").last.click()
-                            clicked_success = True
-                            print("[+] Tombol submit diklik via form button last.")
-                        except: pass
-                
-                time.sleep(5)
+                time.sleep(8)
                 
                 # Periksa apakah terjadi error username
                 page_content = ""
@@ -454,7 +433,8 @@ def create_instagram_account(email_user, email_pass, ig_password, full_name, ig_
                 day_combo.click()
                 time.sleep(1)
                 print(f"  [*] Pilih day {birthday['day']}...")
-                page.get_by_role("option", name=birthday['day']).click()
+                # Exact match untuk day agar tidak ambil 14/24 ketika cari 4
+                page.get_by_role("option", name=birthday['day'], exact=True).click()
                 time.sleep(0.5)
                 
                 # 3. Pilih Year
@@ -471,15 +451,35 @@ def create_instagram_account(email_user, email_pass, ig_password, full_name, ig_
                 # Klik tombol Next/Selanjutnya setelah isi Birthday
                 print("[*] 7. Klik Next setelah Birthday...")
                 next_clicked = False
-                for b_name in ["Next", "Selanjutnya", "Daftar", "Sign up"]:
-                    try:
-                        btn = page.get_by_role("button", name=b_name).first
-                        if btn.is_visible(timeout=3000):
-                            btn.click()
-                            next_clicked = True
-                            print(f"[+] Tombol '{b_name}' diklik.")
-                            break
-                    except: pass
+                
+                # Cari button dengan text Submit (Instagram uses div[role="button"] not <button>)
+                try:
+                    submit_btn = page.locator('[role="button"]:has-text("Submit")').first
+                    if submit_btn.is_visible(timeout=5000):
+                        submit_btn.click()
+                        next_clicked = True
+                        print("[+] Button 'Submit' berhasil diklik")
+                        time.sleep(10)  # Wait untuk page transition
+                except Exception as e:
+                    print(f"[-] Submit button error: {e}")
+                
+                if not next_clicked:
+                    # Fallback: coba dengan role button Next
+                    for b_name in ["Next", "Selanjutnya"]:
+                        try:
+                            btn = page.get_by_role("button", name=b_name).first
+                            if btn.is_visible(timeout=3000):
+                                btn.click()
+                                next_clicked = True
+                                print(f"[+] Tombol '{b_name}' diklik.")
+                                time.sleep(10)
+                                break
+                        except: pass
+                
+                # Debug: cek page state setelah klik
+                print(f"[Debug] URL setelah klik birthday submit: {page.url}")
+                page.screenshot(path="debug_after_birthday_submit.png")
+                print("[*] Screenshot after birthday submit saved")
                 
                 if not next_clicked:
                     # Cek apakah sudah di halaman OTP (ada input confirmation code)
@@ -543,24 +543,146 @@ def create_instagram_account(email_user, email_pass, ig_password, full_name, ig_
             # 9. Tunggu halaman verifikasi kode OTP email
             print("[*] 8. Menunggu halaman verifikasi kode OTP...")
             try:
-                page.wait_for_selector("input[name='email_confirmation_code']", timeout=35000)
+                # Debug: cek page state sebelum wait
+                print(f"[Debug] Current URL: {page.url}")
+                print(f"[Debug] Page title: {page.title()}")
                 
-                # Ambil OTP dari Gmail
-                otp_code = get_instagram_otp(email_user, email_pass)
+                # Screenshot untuk debug
+                page.screenshot(path="debug_before_otp.png")
+                print("[*] Screenshot disimpan: debug_before_otp.png")
                 
-                if otp_code:
-                    print(f"[+] Memasukkan kode OTP: {otp_code}")
-                    page.fill("input[name='email_confirmation_code']", otp_code)
-                    page.get_by_role("button", name="Next").click()
-                    print("[+] Menunggu proses verifikasi selesai...")
-                    time.sleep(15)
+                page.wait_for_selector("input[name='email_confirmation_code']", timeout=45000)
+                print("[+] Halaman OTP verification terdeteksi")
+                
+                # Buat new page untuk Gmail (multi-tab approach)
+                print("[*] Membuka Gmail di tab baru untuk ambil OTP...")
+                gmail_page = context.new_page()
+                otp_code = None
+                
+                try:
+                    # Buka Gmail
+                    gmail_page.goto("https://mail.google.com/mail/u/0/#inbox", timeout=90000)
+                    gmail_page.wait_for_load_state("networkidle", timeout=30000)
+                    time.sleep(3)
                     
-                    print(f"[SUCCESS] Akun Instagram '{ig_username}' berhasil didaftarkan!")
-                    ACCOUNT_COUNT += 1
-                else:
-                    print("[-] Gagal mendapatkan kode OTP dari Gmail.")
-            except:
-                print("[-] Tidak masuk ke halaman OTP, pendaftaran mungkin gagal.")
+                    # Login Gmail (cek apakah sudah login atau perlu input credentials)
+                    try:
+                        # Cek apakah ada email field (belum login)
+                        email_input = gmail_page.locator("input[type='email']").first
+                        if email_input.is_visible(timeout=5000):
+                            print("[*] Login Gmail...")
+                            email_input.fill(email_user)
+                            gmail_page.get_by_role("button", name="Next").click()
+                            time.sleep(3)
+                            
+                            # Input password
+                            password_input = gmail_page.locator("input[type='password']").first
+                            password_input.wait_for(timeout=10000)
+                            password_input.fill(email_pass)
+                            gmail_page.get_by_role("button", name="Next").click()
+                            time.sleep(5)
+                            print("[+] Login Gmail berhasil")
+                    except:
+                        print("[*] Gmail sudah login atau tidak perlu login")
+                    
+                    # Tunggu inbox load
+                    time.sleep(5)
+                    
+                    # Ambil OTP dari email terbaru
+                    max_attempts = 12  # 60 detik total (12 x 5 detik)
+                    
+                    for attempt in range(max_attempts):
+                        print(f"[*] Mencari email Instagram OTP (percobaan {attempt+1}/{max_attempts})...")
+                        
+                        try:
+                            # Refresh inbox
+                            gmail_page.reload()
+                            time.sleep(3)
+                            
+                            # Cari email dari Instagram/Facebook
+                            email_rows = gmail_page.locator("tr.zA").all()
+                            
+                            for row in email_rows[:5]:  # Check 5 email terbaru
+                                try:
+                                    # Cek subject/sender
+                                    subject_text = row.text_content().lower()
+                                    
+                                    if "instagram" in subject_text or "facebook" in subject_text:
+                                        print(f"[*] Email Instagram ditemukan, membuka...")
+                                        row.click()
+                                        time.sleep(3)
+                                        
+                                        # Extract OTP code dari body email
+                                        email_body = gmail_page.locator("div.a3s").first.text_content()
+                                        
+                                        # Pattern OTP Instagram biasanya 6 digit
+                                        otp_match = re.search(r'\b(\d{6})\b', email_body)
+                                        
+                                        if otp_match:
+                                            otp_code = otp_match.group(1)
+                                            print(f"[✓] OTP ditemukan: {otp_code}")
+                                            break
+                                except:
+                                    continue
+                            
+                            if otp_code:
+                                break
+                            
+                            print(f"[*] OTP belum ditemukan, retry dalam 5 detik...")
+                            time.sleep(5)
+                            
+                        except Exception as e:
+                            print(f"[!] Error saat mencari OTP: {e}")
+                            time.sleep(5)
+                    
+                    # Close Gmail tab
+                    gmail_page.close()
+                    
+                    if otp_code:
+                        # Switch kembali ke Instagram page
+                        print("[*] Kembali ke Instagram untuk input OTP...")
+                        
+                        # Input OTP code
+                        page.fill("input[name='email_confirmation_code']", otp_code)
+                        time.sleep(2)
+                        
+                        # Klik button Next/Submit
+                        print("[*] Klik tombol Next/Submit...")
+                        submit_clicked = False
+                        for btn_name in ["Next", "Selanjutnya", "Submit", "Confirm"]:
+                            try:
+                                btn = page.get_by_role("button", name=btn_name).first
+                                if btn.is_visible(timeout=3000):
+                                    btn.click()
+                                    submit_clicked = True
+                                    print(f"[+] Tombol '{btn_name}' berhasil diklik")
+                                    break
+                            except:
+                                pass
+                        
+                        if not submit_clicked:
+                            print("[-] Tombol submit tidak ditemukan")
+                        
+                        # Tunggu verifikasi selesai
+                        print("[+] Menunggu proses verifikasi selesai...")
+                        time.sleep(15)
+                        
+                        print(f"[SUCCESS] Akun Instagram '{ig_username}' berhasil didaftarkan!")
+                        ACCOUNT_COUNT += 1
+                    else:
+                        print("[-] Gagal mendapatkan kode OTP dari Gmail")
+                        
+                except Exception as e:
+                    print(f"[-] Error saat mengambil OTP: {e}")
+                    import traceback
+                    traceback.print_exc()
+                    try:
+                        gmail_page.close()
+                    except:
+                        pass
+                    
+            except Exception as e:
+                print(f"[-] Tidak masuk ke halaman OTP atau error: {e}")
 
         except Exception as e:
             print(f"[-] Terjadi kesalahan fatal: {e}")
