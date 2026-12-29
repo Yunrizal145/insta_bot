@@ -46,15 +46,13 @@ def get_proxy():
 
 # --- UTILS UNTUK DATA ACAK ---
 def generate_random_username(email_user):
-    """Menghasilkan username acak berdasarkan prefix email"""
     name_part = email_user.split('@')[0]
     clean_name = re.sub(r'[^a-zA-Z0-9]', '', name_part)
     suffixes = [str(random.randint(100, 9999)), str(random.randint(1980, 2010)), "_off", ".official"]
     return f"{clean_name[:10]}{random.choice(suffixes)}"
 
 def generate_random_birthday():
-    """Menghasilkan tanggal lahir acak (usia 21+ tahun)"""
-    year = random.randint(1985, 2002) # Rentang usia 21 hingga 41 tahun
+    year = random.randint(1985, 2002)
     month = str(random.randint(1, 12))
     day = str(random.randint(1, 28))
     return {"day": day, "month": month, "year": str(year)}
@@ -63,7 +61,7 @@ def generate_random_birthday():
 def get_instagram_otp(email_user, email_pass):
     print("[*] Menghubungkan ke Gmail untuk mengambil OTP...")
     try:
-        time.sleep(20) # Jeda agar email dari Instagram sampai
+        time.sleep(20)
         mail = imaplib.IMAP4_SSL("imap.gmail.com")
         mail.login(email_user, email_pass)
         mail.select("inbox")
@@ -93,7 +91,7 @@ def get_instagram_otp(email_user, email_pass):
 # --- FLOW 1: LOGIN & FOLLOW ---
 def run_login_follow(username, password, target_user):
     with sync_playwright() as p:
-        browser = p.chromium.launch(headless=True)
+        browser = p.chromium.launch(headless=False)
         context = browser.new_context(
             user_agent="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
         )
@@ -101,10 +99,9 @@ def run_login_follow(username, password, target_user):
         try:
             print("[*] Membuka Instagram...")
             page.goto("https://www.instagram.com/accounts/login/", timeout=60000)
-            page.wait_for_selector("input[name='username']", timeout=10000)
-            page.fill("input[name='username']", username)
-            page.fill("input[name='password']", password)
-            page.click("button[type='submit']")
+            page.get_by_label("Phone number, username, or email").fill(username)
+            page.get_by_label("Password").fill(password)
+            page.get_by_role("button", name="Log in").click()
             time.sleep(5)
             for _ in range(2):
                 try:
@@ -141,7 +138,8 @@ def create_instagram_account(email_user, email_pass, ig_password, full_name, ig_
     proxy_config = {"server": proxy_str} if proxy_str else None
 
     with sync_playwright() as p:
-        browser = p.chromium.launch(headless=True, proxy=proxy_config, ignore_default_args=["--enable-automation"])
+        # headless=False agar user bisa melihat proses otomatisasi berjalan
+        browser = p.chromium.launch(headless=False, proxy=proxy_config, ignore_default_args=["--enable-automation"])
         context = browser.new_context(
             user_agent="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36",
             ignore_https_errors=True
@@ -150,24 +148,30 @@ def create_instagram_account(email_user, email_pass, ig_password, full_name, ig_
         
         try:
             print("[*] Membuka halaman pendaftaran Instagram...")
-            page.goto("https://www.instagram.com/accounts/emailsignup/", timeout=60000, wait_until="domcontentloaded")
+            page.goto("https://www.instagram.com/accounts/emailsignup/", timeout=60000)
+            time.sleep(4) # Tunggu elemen DOM dimuat React
             
-            # 1. Isi Email/Phone
-            page.wait_for_selector("input[name='emailOrPhone']", timeout=15000)
-            page.fill("input[name='emailOrPhone']", email_user)
+            # 1. Isi Email/Phone menggunakan label bener Instagram
+            print("[*] Mengisi Mobile Number or Email...")
+            page.get_by_label("Mobile number or email").fill(email_user)
             
             # 2. Isi Full Name
-            page.fill("input[name='fullName']", full_name)
+            print("[*] Mengisi Full Name...")
+            page.get_by_label("Full name").fill(full_name)
             
             # 3. Isi Username
-            page.fill("input[name='username']", ig_username)
+            print("[*] Mengisi Username...")
+            page.get_by_label("Username").fill(ig_username)
             
             # 4. Isi Password
-            page.fill("input[name='password']", ig_password)
+            print("[*] Mengisi Password...")
+            page.get_by_label("Password").fill(ig_password)
             
-            print(f"[*] Mengirim form pendaftaran dasar untuk {ig_username}...")
+            print(f"[*] Mengirim form pendaftaran untuk {ig_username}...")
             time.sleep(2)
-            page.click("button[type='submit']")
+            
+            # Klik tombol Sign up / Submit
+            page.get_by_role("button", name="Sign up").click()
             
             # 5. Form Tanggal Lahir (Horizontal Selectors: Month, Day, Year)
             try:
@@ -179,15 +183,14 @@ def create_instagram_account(email_user, email_pass, ig_password, full_name, ig_
                 
                 # Klik tombol Next setelah mengisi tanggal lahir
                 time.sleep(1)
-                next_btn = page.locator("button:has-text('Next')").first
+                next_btn = page.get_by_role("button", name="Next")
                 if next_btn.is_visible(timeout=5000):
                     next_btn.click()
                     print("[*] Tombol Next tanggal lahir diklik.")
             except Exception as e:
                 print(f"[-] Catatan pada form birthday: {e}")
-                # Coba cari tombol Next umum jika select tidak ditemukan
                 try:
-                    page.click("button:has-text('Next')", timeout=3000)
+                    page.get_by_role("button", name="Next").click(timeout=3000)
                 except: pass
             
             # 6. Tunggu halaman verifikasi kode OTP email
@@ -200,7 +203,7 @@ def create_instagram_account(email_user, email_pass, ig_password, full_name, ig_
             if otp_code:
                 print(f"[+] Memasukkan kode OTP: {otp_code}")
                 page.fill("input[name='email_confirmation_code']", otp_code)
-                page.click("button[type='submit']")
+                page.get_by_role("button", name="Next").click()
                 print("[+] Menunggu proses verifikasi selesai...")
                 time.sleep(15)
                 
