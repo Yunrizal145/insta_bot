@@ -124,7 +124,7 @@ def run_login_follow(username, password, target_user):
         finally:
             browser.close()
 
-# --- FLOW 2: CREATE ACCOUNT (WIZARD URUTAN BENAR) ---
+# --- FLOW 2: CREATE ACCOUNT (URUTAN YANG BENAR) ---
 def create_instagram_account(email_user, email_pass, ig_password, full_name, ig_username=None):
     global ACCOUNT_COUNT
     
@@ -150,29 +150,105 @@ def create_instagram_account(email_user, email_pass, ig_password, full_name, ig_
         try:
             print("[*] Membuka halaman pendaftaran Instagram...")
             page.goto("https://www.instagram.com/accounts/emailsignup/", timeout=60000)
-            time.sleep(5)
+            time.sleep(3)
 
-            # --- HALAMAN 1: FORM UTAMA (Email, Password, Name, Username) ---
-            print("[*] Mengisi form utama pendaftaran...")
-
-            # 1. Mobile number or email
-            print("[*] - Mengisi Mobile number or email...")
+            # --- HALAMAN 1: EMAIL & PASSWORD ---
+            print("[*] 1. Mengisi Mobile number or email...")
             page.get_by_label("Mobile number or email").fill(email_user)
 
-            # 2. Password
-            print("[*] - Mengisi Password...")
+            print("[*] 2. Mengisi Password...")
             page.get_by_label("Password").fill(ig_password)
 
-            # 3. Full Name
-            print("[*] - Mengisi Full Name...")
+            # --- HALAMAN 2: BIRTHDAY (SEBELUM FULL NAME dan Username) ---
+            print(f"[*] 3. Mengisi Birthday (21+ tahun): {birthday['day']}-{birthday['month']}-{birthday['year']}")
+            birthday_filled = False
+            
+            # Wait for the birthday section to appear - mencari selector select yang akan muncul setelah email/password
             try:
-                page.get_by_label("Full name").fill(full_name)
-            except:
-                page.locator("input[aria-label*='Full name']").first.fill(full_name)
+                # Menunggu select pertama muncul (bulan birthday)
+                page.wait_for_selector("select", timeout=15000)
+                selects = page.locator("select")
+                
+                if selects.count() >= 3:
+                    # Urutan: nth(0)=Bulan, nth(1)=Hari, nth(2)=Tahun
+                    selects.nth(0).select_option(birthday['month'])
+                    print("[+] Birthday Month dipilih.")
+                    time.sleep(0.5)
+                    
+                    selects.nth(1).select_option(birthday['day'])
+                    print("[+] Birthday Day dipilih.")
+                    time.sleep(0.5)
+                    
+                    selects.nth(2).select_option(birthday['year'])
+                    print("[+] Birthday Year dipilih.")
+                    birthday_filled = True
+                else:
+                    print("[-] Dropdown birthday kurang dari 3 elemen, coba fallback...")
+                    # Fallback: coba index manual jika count < 3
+                    selects.nth(0).select_option(birthday['month'])
+                    selects.nth(1).select_option(birthday['day'])
+                    selects.nth(2).select_option(birthday['year'])
+                    birthday_filled = True
+                    print("[+] Birthday diisi via fallback index.")
+            except Exception as e:
+                print(f"[-] Gagal mengisi birthday otomatis: {e}")
+                # Jika gagal, kita tetap lanjut karena user meminta birthday dulu sebelum submit
+                # tapi kita catat saja
 
-            # 4. Username (dengan loop pengecekan error username sudah digunakan)
+            # --- HALAMAN 3: FULL NAME ---
+            print("[*] 4. Mengisi Full Name...")
+            time.sleep(2) # Jeda untuk pastikan form full name muncul setelah birthday
+            
+            full_name_filled = False
+            
+            # Coba 1: get_by_label
+            try:
+                fn_field = page.get_by_label("Full name")
+                if fn_field.is_visible(timeout=5000):
+                    fn_field.fill(full_name)
+                    full_name_filled = True
+                    print("[+] Full Name terisi via get_by_label.")
+            except: pass
+
+            # Coba 2: aria-label
+            if not full_name_filled:
+                try:
+                    fn_field = page.locator("input[aria-label*='Full name']").first
+                    if fn_field.is_visible(timeout=5000):
+                        fn_field.fill(full_name)
+                        full_name_filled = True
+                        print("[+] Full Name terisi via aria-label.")
+                except: pass
+
+            # Coba 3: placeholder berisi "name"
+            if not full_name_filled:
+                try:
+                    fn_field = page.locator("input[placeholder*='name']").first
+                    if fn_field.is_visible(timeout=5000):
+                        fn_field.fill(full_name)
+                        full_name_filled = True
+                        print("[+] Full Name terisi via placeholder.")
+                except: pass
+
+            # Coba 4: Manual scan input text yang belum terisi (hindari menimpa email/password)
+            if not full_name_filled:
+                try:
+                    text_inputs = page.locator("input[type='text']")
+                    for i in range(text_inputs.count()):
+                        inp = text_inputs.nth(i)
+                        val = inp.input_value()
+                        # Abari field email (yang sudah terisi di step 1) dan password
+                        if val and val != email_user and val != ig_password:
+                            inp.fill(full_name)
+                            full_name_filled = True
+                            print(f"[+] Full Name terisi via input text ke-{i+1} (manual fallback).")
+                            break
+                except Exception as e:
+                    print(f"[-] Gagal manual isi Full Name: {e}")
+
+            # --- HALAMAN 4: USERNAME (dengan loop pengecekan error) ---
             while attempt < max_retry:
-                print(f"[*] - Mencoba Username: {ig_username} (Percobaan {attempt+1}/{max_retry})")
+                print(f"[*] 5. Mencoba Username: {ig_username} (Percobaan {attempt+1}/{max_retry})")
                 
                 try:
                     username_field = page.get_by_label("Username")
@@ -181,14 +257,15 @@ def create_instagram_account(email_user, email_pass, ig_password, full_name, ig_
                     username_field.press("Backspace")
                     username_field.fill(ig_username)
                 except:
+                    # Fallback cari input username
                     un_inputs = page.locator("input[aria-label*='Username']")
                     if un_inputs.count() > 0:
                         un_inputs.first.fill(ig_username)
 
                 time.sleep(1.5)
                 
-                # 5. Klik tombol Sign up / Submit setelah form utama lengkap
-                print("[*] - Klik tombol Sign up...")
+                # Klik tombol Sign up / Submit setelah semua field lengkap
+                print("[*] 6. Klik tombol Submit (Sign up)...")
                 page.get_by_role("button", name="Sign up").click()
                 time.sleep(5)
                 
@@ -207,43 +284,14 @@ def create_instagram_account(email_user, email_pass, ig_password, full_name, ig_
                     ig_username = generate_random_username(email_user)
                     time.sleep(2)
                 else:
-                    print(f"[+] Username '{ig_username}' tersedia dan berhasil disubmit!")
+                    print(f"[+] Username '{ig_username}' tersedia dan proses berhasil!")
                     break
             
             if attempt >= max_retry:
                 print("[-] Gagal mendapatkan username unik setelah beberapa kali percobaan.")
                 return
 
-            # --- HALAMAN 2: BIRTHDAY (Tanggal Lahir) ---
-            print(f"[*] Berpindah ke halaman Birthday. Mengisi: {birthday['day']}-{birthday['month']}-{birthday['year']}")
-            time.sleep(4) # Tunggu halaman render
-            
-            birthday_filled = False
-            try:
-                page.wait_for_selector("select", timeout=10000)
-                selects = page.locator("select")
-                if selects.count() >= 3:
-                    selects.nth(0).select_option(birthday['month'])
-                    time.sleep(0.5)
-                    selects.nth(1).select_option(birthday['day'])
-                    time.sleep(0.5)
-                    selects.nth(2).select_option(birthday['year'])
-                    birthday_filled = True
-                    print("[+] Birthday dropdown berhasil diisi.")
-            except Exception as e:
-                print(f"[-] Gagal mengisi birthday otomatis: {e}")
-
-            # Klik tombol Next setelah mengisi birthday
-            try:
-                print("[*] Klik tombol Next pada form Birthday...")
-                next_btn = page.get_by_role("button", name="Next")
-                if next_btn.is_visible(timeout=5000):
-                    next_btn.click()
-                else:
-                    page.click("button:has-text('Next')")
-            except: pass
-
-            # --- HALAMAN 3: VERIFIKASI KODE OTP EMAIL ---
+            # --- HALAMAN 5: VERIFIKASI KODE OTP EMAIL ---
             print("[*] Menunggu halaman verifikasi kode OTP...")
             page.wait_for_selector("input[name='email_confirmation_code']", timeout=35000)
             
