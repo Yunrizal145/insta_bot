@@ -136,9 +136,9 @@ def create_instagram_account(email_user, email_pass, ig_password, full_name, ig_
 
     birthday = generate_random_birthday()
     proxy_str = get_proxy()
-    # Nonaktifkan proxy untuk testing (proxy gratis sering gagal)
-    # Aktifkan kembali jika menggunakan proxy berbayar/reliable
-    proxy_config = None  # {"server": proxy_str} if proxy_str else None
+    # NOTE: Instagram rate limits submissions (HTTP 429). Gunakan proxy untuk change IP.
+    # Jika proxy tidak ada/gagal, tunggu lebih lama antara attempts.
+    proxy_config = {"server": proxy_str} if proxy_str else None
 
     max_retry = 5
     attempt = 0
