@@ -159,16 +159,13 @@ def create_instagram_account(email_user, email_pass, ig_password, full_name, ig_
             # 2. Password
             print("[*] 2. Mengisi Password...")
             page.get_by_label("Password").fill(ig_password)
+            time.sleep(3) # Tunggu render birthday dropdowns
 
-            # 3. Birthday (Month, Day, Year) lalu klik Next
+            # 3. Birthday (Month, Day, Year) via select elements
             print(f"[*] 3. Mengisi Birthday (21+ tahun): {birthday['day']}-{birthday['month']}-{birthday['year']}")
-            birthday_filled = False
-            
-            # Tunggu sebentar agar dropdown render
-            time.sleep(2)
-            
-            # Coba pilih berdasarkan tag select generik atau label
             try:
+                # Menunggu select pertama muncul
+                page.wait_for_selector("select", timeout=10000)
                 selects = page.locator("select")
                 if selects.count() >= 3:
                     selects.nth(0).select_option(birthday['month'])
@@ -176,67 +173,80 @@ def create_instagram_account(email_user, email_pass, ig_password, full_name, ig_
                     selects.nth(1).select_option(birthday['day'])
                     time.sleep(0.5)
                     selects.nth(2).select_option(birthday['year'])
-                    birthday_filled = True
-                    print("[+] Dropdown Birthday (Month, Day, Year) berhasil diisi via index select!")
+                    print("[+] Birthday dropdown (Month, Day, Year) sukses diisi.")
+                else:
+                    print("[-] Dropdown birthday kurang dari 3.")
             except Exception as e:
-                print(f"[-] Gagal isi via select index: {e}")
+                print(f"[-] Gagal mengisi birthday: {e}")
 
-            if birthday_filled:
+            # Klik tombol Next setelah mengisi birthday
+            try:
+                next_btn = page.get_by_role("button", name="Next")
+                if next_btn.is_visible(timeout=5000):
+                    next_btn.click()
+                    print("[*] Tombol Next birthday diklik.")
+                    time.sleep(4)
+            except:
                 try:
-                    next_btn = page.get_by_role("button", name="Next")
-                    if next_btn.is_visible(timeout=5000):
-                        next_btn.click()
-                        print("[*] Tombol Next birthday diklik.")
-                        time.sleep(3)
-                except: pass
-            else:
-                try:
-                    page.get_by_role("button", name="Next").click(timeout=3000)
-                    print("[*] Mengabaikan birthday detail, mencoba klik Next...")
-                    time.sleep(3)
+                    page.click("button:has-text('Next')")
+                    time.sleep(4)
                 except: pass
 
-            # 4. Name (Full Name)
+            # 4. Name (Full Name) - Memastikan mencari input text yang benar untuk nama
             print("[*] 4. Mengisi Full Name...")
-            # Multi-selector untuk Full Name karena Instagram ganti atribut
-            full_name_sel = None
-            name_selectors = [
-                "input[aria-label*='Full name']",
-                "input[placeholder*='name']",
-                "input[name*='fullName']",
-                "input[data-testid*='fullname']",
-                "div[contenteditable='true'][data-placeholder*='name']"
-            ]
-            for sel in name_selectors:
-                try:
-                    locator = page.locator(sel)
-                    if locator.count() > 0 and locator.first.is_visible(timeout=3000):
-                        full_name_sel = locator.first
-                        print(f"[+] Ditemukan selector Full Name: {sel}")
-                        break
-                except: continue
+            time.sleep(2)
             
-            if full_name_sel:
-                full_name_sel.fill(full_name)
-                print("[+] Full Name terisi.")
-            else:
-                # Coba cari input text apa adanya dan isi manual
-                print("[-] Coba input manual Full Name...")
-                inputs = page.locator("input[type='text']")
-                if inputs.count() > 0:
-                    inputs.first.fill(full_name)
-                    print("[+] Manual isi input text pertama.")
+            full_name_filled = False
+            # Coba cari berdasarkan get_by_label atau aria-label atau placeholder khusus nama
+            try:
+                fn_field = page.get_by_label("Full name")
+                if fn_field.is_visible(timeout=3000):
+                    fn_field.fill(full_name)
+                    full_name_filled = True
+                    print("[+] Full Name terisi via get_by_label.")
+            except: pass
+
+            if not full_name_filled:
+                try:
+                    fn_field = page.locator("input[aria-label*='Full name']").first
+                    if fn_field.is_visible(timeout=3000):
+                        fn_field.fill(full_name)
+                        full_name_filled = True
+                        print("[+] Full Name terisi via aria-label.")
+                except: pass
+
+            if not full_name_filled:
+                # Cari input text yang kosong dan bukan email/password
+                try:
+                    text_inputs = page.locator("input[type='text']")
+                    for i in range(text_inputs.count()):
+                        inp = text_inputs.nth(i)
+                        # Pastikan bukan field email (yang sudah terisi)
+                        val = inp.input_value()
+                        if not val or val != email_user:
+                            inp.fill(full_name)
+                            full_name_filled = True
+                            print(f"[+] Full Name terisi via input text ke-{i+1}.")
+                            break
+                except Exception as e:
+                    print(f"[-] Gagal isi Full Name otomatis: {e}")
 
             # 5. Username (dengan loop pengecekan error username sudah digunakan)
             while attempt < max_retry:
                 print(f"[*] 5. Mencoba Username: {ig_username} (Percobaan {attempt+1}/{max_retry})")
                 
-                username_field = page.get_by_label("Username")
-                username_field.click()
-                username_field.press("Control+A")
-                username_field.press("Backspace")
-                username_field.fill(ig_username)
-                
+                try:
+                    username_field = page.get_by_label("Username")
+                    username_field.click()
+                    username_field.press("Control+A")
+                    username_field.press("Backspace")
+                    username_field.fill(ig_username)
+                except:
+                    # Fallback cari input username
+                    un_inputs = page.locator("input[aria-label*='Username']")
+                    if un_inputs.count() > 0:
+                        un_inputs.first.fill(ig_username)
+
                 time.sleep(1.5)
                 
                 # 6. Klik tombol Sign up / Submit setelah semua field lengkap
