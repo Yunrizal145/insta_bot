@@ -128,6 +128,7 @@ def run_login_follow(username, password, target_user):
 def create_instagram_account(email_user, email_pass, ig_password, full_name, ig_username=None):
     global ACCOUNT_COUNT
     
+    # Username auto-generate jika tidak diisi atau kosong
     if not ig_username or not ig_username.strip():
         ig_username = generate_random_username(email_user)
 
@@ -160,11 +161,87 @@ def create_instagram_account(email_user, email_pass, ig_password, full_name, ig_
             page.get_by_label("Password").fill(ig_password)
             time.sleep(2)
 
-            # 3. Birthday (Month, Day, Year) - Perbaikan robust via JS & indeks (mengabaikan language selector)
-            print(f"[*] 3. Mengisi Birthday (21+ tahun): {birthday['day']}-{birthday['month']}-{birthday['year']}")
+            # 3. Full Name
+            print("[*] 3. Mengisi Full Name...")
             try:
+                fn_field = page.get_by_label("Full name")
+                if fn_field.is_visible(timeout=3000):
+                    fn_field.fill(full_name)
+            except: pass
+
+            # 4. Username (loop pengecekan error username sudah digunakan)
+            while attempt < max_retry:
+                print(f"[*] 4. Mencoba Username: {ig_username} (Percobaan {attempt+1}/{max_retry})")
+                
+                try:
+                    username_field = page.get_by_label("Username")
+                    username_field.click()
+                    username_field.press("Control+A")
+                    username_field.press("Backspace")
+                    username_field.fill(ig_username)
+                except:
+                    un_inputs = page.locator("input[aria-label*='Username']")
+                    if un_inputs.count() > 0:
+                        un_inputs.first.fill(ig_username)
+
+                time.sleep(1.5)
+                
+                # 5. Klik tombol Submit (Sign up / Daftar)
+                print("[*] 5. Klik tombol Submit (Sign up / Daftar)...")
+                clicked_success = False
+                
+                btn_names = ["Sign up", "Daftar", "Next", "Selanjutnya"]
+                for b_name in btn_names:
+                    try:
+                        btn = page.get_by_role("button", name=b_name).first
+                        if btn.is_visible(timeout=3000):
+                            btn.click()
+                            clicked_success = True
+                            print(f"[+] Tombol '{b_name}' berhasil diklik.")
+                            break
+                    except: pass
+                
+                if not clicked_success:
+                    try:
+                        page.locator("button[type='submit']").click()
+                        clicked_success = True
+                        print("[+] Tombol submit diklik via type='submit'.")
+                    except:
+                        try:
+                            page.locator("form button").last.click()
+                            clicked_success = True
+                            print("[+] Tombol submit diklik via form button last.")
+                        except: pass
+                
+                time.sleep(5)
+                
+                # Periksa apakah masih di halaman yang sama (berarti ada error form)
+                # Jika sudah beralih ke section birthday, lanjutkan
+                if "emailsignup" not in page.url or page.locator("text=Birthday").is_visible(timeout=5000):
+                    print("[+] Berhasil beralih ke tahap selanjutnya.")
+                    break
+                
+                # Jika masih di emailsignup, cek error username
+                page_content = page.content()
+                if any(err in page_content.lower() for err in ["not available", "isn't available", "taken", "already taken", "tidak tersedia"]):
+                    attempt += 1
+                    print(f"[-] Username '{ig_username}' sudah digunakan! Mengenerate username baru...")
+                    ig_username = generate_random_username(email_user)
+                    time.sleep(2)
+                else:
+                    # Mungkin error lain (email limit, proxy, dsb)
+                    print("[-] Masih di halaman pendaftaran, mungkin ada error selain username atau tombol tidak merespon.")
+                    break
+            
+            # --- HALAMAN 3: BIRTHDAY (MUNCUL SETELAH SUBMIT PERTAMA) ---
+            print("[*] Menunggu section Birthday...")
+            try:
+                page.wait_for_selector("select", timeout=15000)
                 time.sleep(2)
-                # Eksekusi JavaScript langsung di browser untuk isi birthday, aman dari masalah locator language select
+            except: pass
+
+            print(f"[*] 6. Mengisi Birthday (21+ tahun): {birthday['day']}-{birthday['month']}-{birthday['year']}")
+            try:
                 page.evaluate(f"""
                     () => {{
                         const selects = document.querySelectorAll('select');
@@ -174,7 +251,6 @@ def create_instagram_account(email_user, email_pass, ig_password, full_name, ig_
                             return !label.includes('lang') && !label.includes('bahasa') && !title.includes('lang');
                         }});
                         
-                        // Jika validSelects kurang dari 3, ambil semua select mulai dari indeks ke-1 (indeks 0 biasanya language)
                         let target = validSelects;
                         if (target.length < 3) {{
                             target = Array.from(selects).slice(1);
@@ -192,137 +268,54 @@ def create_instagram_account(email_user, email_pass, ig_password, full_name, ig_
                         return false;
                     }}
                 """)
-                print("[+] Birthday berhasil diisi via JS injection.")
-            except Exception as e:
-                print(f"[-] Gagal mengisi birthday via JS: {e}")
-
-            # 4. Full Name
-            print("[*] 4. Mengisi Full Name...")
-            time.sleep(1.5)
-            full_name_filled = False
-            
-            try:
-                fn_field = page.get_by_label("Full name")
-                if fn_field.is_visible(timeout=3000):
-                    fn_field.fill(full_name)
-                    full_name_filled = True
-                    print("[+] Full Name terisi via get_by_label.")
-            except: pass
-
-            if not full_name_filled:
-                try:
-                    fn_field = page.locator("input[aria-label*='Full name']").first
-                    if fn_field.is_visible(timeout=3000):
-                        fn_field.fill(full_name)
-                        full_name_filled = True
-                        print("[+] Full Name terisi via aria-label.")
-                except: pass
-
-            if not full_name_filled:
-                try:
-                    text_inputs = page.locator("input[type='text']")
-                    for i in range(text_inputs.count()):
-                        inp = text_inputs.nth(i)
-                        val = inp.input_value()
-                        if val and val != email_user and val != ig_password:
-                            inp.fill(full_name)
-                            full_name_filled = True
-                            print(f"[+] Full Name terisi via input text ke-{i+1}.")
-                            break
-                except: pass
-
-            # 5. Username (dengan loop pengecekan error username sudah digunakan)
-            while attempt < max_retry:
-                print(f"[*] 5. Mencoba Username: {ig_username} (Percobaan {attempt+1}/{max_retry})")
+                print("[+] Birthday diisi via JS.")
+                time.sleep(2)
                 
-                try:
-                    username_field = page.get_by_label("Username")
-                    username_field.click()
-                    username_field.press("Control+A")
-                    username_field.press("Backspace")
-                    username_field.fill(ig_username)
-                except:
-                    un_inputs = page.locator("input[aria-label*='Username']")
-                    if un_inputs.count() > 0:
-                        un_inputs.first.fill(ig_username)
-
-                time.sleep(1.5)
-                
-                # 6. Klik tombol Submit (Sign up / Daftar)
-                print("[*] 6. Klik tombol Submit (Sign up / Daftar)...")
-                clicked_success = False
-                
-                # Coba berbagai kemungkinan nama tombol dari Meta (Sign up / Daftar)
-                btn_names = ["Sign up", "Daftar", "Next", "Selanjutnya"]
-                for b_name in btn_names:
+                # Klik tombol Next/Selanjutnya setelah isi Birthday
+                print("[*] 7. Klik Next setelah Birthday...")
+                next_clicked = False
+                for b_name in ["Next", "Selanjutnya", "Daftar", "Sign up"]:
                     try:
                         btn = page.get_by_role("button", name=b_name).first
-                        if btn.is_visible(timeout=2000):
+                        if btn.is_visible(timeout=3000):
                             btn.click()
-                            clicked_success = True
-                            print(f"[+] Tombol '{b_name}' berhasil diklik.")
+                            next_clicked = True
+                            print(f"[+] Tombol '{b_name}' diklik.")
                             break
                     except: pass
                 
-                if not clicked_success:
-                    # Fallback klik tombol bertipe submit atau button terakhir di form
-                    try:
-                        page.locator("button[type='submit']").click()
-                        clicked_success = True
-                        print("[+] Tombol submit diklik via type='submit'.")
-                    except:
-                        # Klik button apa saja di dalam form
-                        page.locator("form button").last.click()
-                        clicked_success = True
-                        print("[+] Tombol submit diklik via form button last.")
+                if not next_clicked:
+                    page.locator("button").last.click()
+                    print("[+] Tombol terakhir diklik sebagai fallback Next.")
+                    
+            except Exception as e:
+                print(f"[-] Gagal mengisi/submit birthday: {e}")
 
-                time.sleep(5)
+            # 9. Tunggu halaman verifikasi kode OTP email
+            print("[*] 8. Menunggu halaman verifikasi kode OTP...")
+            try:
+                page.wait_for_selector("input[name='email_confirmation_code']", timeout=35000)
                 
-                # Cek apakah ada error "username not available / taken"
-                error_detected = False
-                try:
-                    page_content = page.content()
-                    if any(err in page_content.lower() for err in ["not available", "isn't available", "taken", "already taken", "tidak tersedia"]):
-                        error_detected = True
-                except:
-                    pass
+                # Ambil OTP dari Gmail
+                otp_code = get_instagram_otp(email_user, email_pass)
                 
-                if error_detected:
-                    attempt += 1
-                    print(f"[-] Username '{ig_username}' sudah digunakan! Mengenerate username baru...")
-                    ig_username = generate_random_username(email_user)
-                    time.sleep(2)
+                if otp_code:
+                    print(f"[+] Memasukkan kode OTP: {otp_code}")
+                    page.fill("input[name='email_confirmation_code']", otp_code)
+                    page.get_by_role("button", name="Next").click()
+                    print("[+] Menunggu proses verifikasi selesai...")
+                    time.sleep(15)
+                    
+                    print(f"[SUCCESS] Akun Instagram '{ig_username}' berhasil didaftarkan!")
+                    ACCOUNT_COUNT += 1
                 else:
-                    print(f"[+] Username '{ig_username}' tersedia dan berhasil disubmit!")
-                    break
-            
-            if attempt >= max_retry:
-                print("[-] Gagal mendapatkan username unik setelah beberapa kali percobaan.")
-                return
-
-            # 7. Tunggu halaman verifikasi kode OTP email
-            print("[*] Menunggu halaman verifikasi kode OTP...")
-            page.wait_for_selector("input[name='email_confirmation_code']", timeout=35000)
-            
-            # Ambil OTP dari Gmail
-            otp_code = get_instagram_otp(email_user, email_pass)
-            
-            if otp_code:
-                print(f"[+] Memasukkan kode OTP: {otp_code}")
-                page.fill("input[name='email_confirmation_code']", otp_code)
-                page.get_by_role("button", name="Next").click()
-                print("[+] Menunggu proses verifikasi selesai...")
-                time.sleep(15)
-                
-                print(f"[SUCCESS] Akun Instagram '{ig_username}' berhasil didaftarkan!")
-                ACCOUNT_COUNT += 1
-            else:
-                print("[-] Gagal mendapatkan kode OTP dari Gmail.")
+                    print("[-] Gagal mendapatkan kode OTP dari Gmail.")
+            except:
+                print("[-] Tidak masuk ke halaman OTP, pendaftaran mungkin gagal.")
 
         except Exception as e:
-            print(f"[-] Terjadi kesalahan saat pendaftaran: {e}")
+            print(f"[-] Terjadi kesalahan fatal: {e}")
             page.screenshot(path="create_error.png")
-            print("[*] Screenshot kegagalan disimpan sebagai create_error.png")
         finally:
             browser.close()
 
@@ -348,7 +341,7 @@ if __name__ == "__main__":
             run_login_follow(u, p, t)
         
         elif choice == "2":
-            print("\n--- Setup Create Account ---: ")
+            print("\n--- Setup Create Account ---")
             gm_user = input("Gmail Email: ")
             gm_pass = input("Gmail App Password: ")
             ig_pw = input("Set Password IG Baru: ")
