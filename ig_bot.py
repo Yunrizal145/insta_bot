@@ -373,42 +373,52 @@ def create_instagram_account(email_user, email_pass, ig_password, full_name, ig_
         finally:
             browser.close()
 
-# --- MAIN MENU ---
+# --- MAIN AUTO-RUN DARI ARGUMEN ATAU INTERAKTIF ---
 if __name__ == "__main__":
     load_proxies()
     
-    while True:
-        print("\n" + "="*30)
-        print("   INSTA BOT ULTIMATE MENU   ")
-        print("="*30)
-        print("1. Login & Follow Instagram")
-        print("2. Create Instagram Account")
-        print("3. Update Proxies from GitHub")
-        print("0. Keluar")
-        
-        choice = input("\nPilih menu (0-3): ")
-        
-        if choice == "1":
-            u = input("Username IG: ")
-            p = input("Password IG: ")
-            t = input("Target Username: ")
-            run_login_follow(u, p, t)
-        
-        elif choice == "2":
-            print("\n--- Setup Create Account ---")
-            gm_user = input("Gmail Email: ")
-            gm_pass = input("Gmail App Password: ")
-            ig_pw = input("Set Password IG Baru: ")
-            f_name = input("Nama Lengkap: ")
-            ig_un = input("Username IG Baru (Tekan Enter untuk generate acak): ")
+    # Jika argumen lengkap diberikan via command line, jalankan otomatis
+    if len(sys.argv) >= 6:
+        gm_user = sys.argv[1]
+        gm_pass = sys.argv[2]
+        ig_pw = sys.argv[3]
+        f_name = sys.argv[4]
+        ig_un = sys.argv[5] if sys.argv[5] != "" else None
+        print(f"[*] Menjalankan otomatis untuk akun: {gm_user}")
+        create_instagram_account(gm_user, gm_pass, ig_pw, f_name, ig_un)
+    else:
+        while True:
+            print("\n" + "="*30)
+            print("   INSTA BOT ULTIMATE MENU   ")
+            print("="*30)
+            print("1. Login & Follow Instagram")
+            print("2. Create Instagram Account")
+            print("3. Update Proxies from GitHub")
+            print("0. Keluar")
             
-            create_instagram_account(gm_user, gm_pass, ig_pw, f_name, ig_un)
-        
-        elif choice == "3":
-            PROXIES = update_proxies_from_github()
+            choice = input("\nPilih menu (0-3): ")
             
-        elif choice == "0":
-            print("Selesai.")
-            break
-        else:
-            print("[!] Pilihan tidak valid.")
+            if choice == "1":
+                u = input("Username IG: ")
+                p = input("Password IG: ")
+                t = input("Target Username: ")
+                run_login_follow(u, p, t)
+            
+            elif choice == "2":
+                print("\n--- Setup Create Account ---")
+                gm_user = input("Gmail Email: ")
+                gm_pass = input("Gmail App Password: ")
+                ig_pw = input("Set Password IG Baru: ")
+                f_name = input("Nama Lengkap: ")
+                ig_un = input("Username IG Baru (Tekan Enter untuk generate acak): ")
+                
+                create_instagram_account(gm_user, gm_pass, ig_pw, f_name, ig_un)
+            
+            elif choice == "3":
+                PROXIES = update_proxies_from_github()
+                
+            elif choice == "0":
+                print("Selesai.")
+                break
+            else:
+                print("[!] Pilihan tidak valid.")
