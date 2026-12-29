@@ -3,6 +3,7 @@ import random
 import re
 import imaplib
 import email
+import urllib.request
 from playwright.sync_api import sync_playwright
 
 # --- KONFIGURASI PROXY ---
@@ -10,15 +11,41 @@ from playwright.sync_api import sync_playwright
 PROXIES = [] 
 ACCOUNT_COUNT = 0
 ROTATION_LIMIT = 3
+PROXY_FILE = "proxies.txt"
+GITHUB_PROXY_URL = "https://raw.githubusercontent.com/iplocate/free-proxy-list/main/all-proxies.txt"
 
-def load_proxies(file_path="proxies.txt"):
+def update_proxies_from_github():
+    """Mengambil daftar proxy gratis dari GitHub iplocate dan menyimpannya ke proxies.txt"""
+    print(f"[*] Mengambil proxy terbaru dari: {GITHUB_PROXY_URL}")
+    try:
+        with urllib.request.urlopen(GITHUB_PROXY_URL) as response:
+            content = response.read().decode('utf-8')
+            proxies = [line.strip() for line in content.split('\n') if line.strip()]
+            
+            if proxies:
+                with open(PROXY_FILE, "w") as f:
+                    f.write('\n'.join(proxies))
+                print(f"[+] Berhasil memperbarui {len(proxies)} proxy ke {PROXY_FILE}.")
+                return proxies
+            else:
+                print("[-] Tidak ada proxy ditemukan di URL tersebut.")
+    except Exception as e:
+        print(f"[!] Gagal mengambil proxy dari GitHub: {e}")
+    return []
+
+def load_proxies(file_path=PROXY_FILE):
     global PROXIES
     try:
         with open(file_path, "r") as f:
             PROXIES = [line.strip() for line in f if line.strip()]
-        print(f"[*] Berhasil memuat {len(PROXIES)} proxy.")
+        if PROXIES:
+            print(f"[*] Berhasil memuat {len(PROXIES)} proxy dari file lokal.")
+        else:
+            print("[!] File proxies.txt kosong. Mencoba update dari GitHub...")
+            PROXIES = update_proxies_from_github()
     except FileNotFoundError:
-        print("[!] File proxies.txt tidak ditemukan. Berjalan tanpa proxy.")
+        print("[!] File proxies.txt tidak ditemukan. Mencoba update dari GitHub...")
+        PROXIES = update_proxies_from_github()
 
 def get_proxy():
     global ACCOUNT_COUNT, PROXIES
@@ -194,30 +221,38 @@ def create_instagram_account(email_user, email_pass, ig_password, full_name, ig_
 if __name__ == "__main__":
     load_proxies() # Load proxies.txt if exists
     
-    print("\n" + "="*30)
-    print("   INSTA BOT ULTIMATE MENU   ")
-    print("="*30)
-    print("1. Login & Follow Instagram")
-    print("2. Create Instagram Account")
-    print("0. Keluar")
-    
-    choice = input("\nPilih menu (0-2): ")
-    
-    if choice == "1":
-        u = input("Username IG: ")
-        p = input("Password IG: ")
-        t = input("Target Username: ")
-        run_login_follow(u, p, t)
-    
-    elif choice == "2":
-        print("\n--- Setup Create Account ---")
-        gm_user = input("Gmail Email: ")
-        gm_pass = input("Gmail App Password (bukan password utama): ")
-        ig_pw = input("Set Password IG Baru: ")
-        f_name = input("Nama Lengkap: ")
-        ig_un = input("Username IG Baru: ")
+    while True:
+        print("\n" + "="*30)
+        print("   INSTA BOT ULTIMATE MENU   ")
+        print("="*30)
+        print("1. Login & Follow Instagram")
+        print("2. Create Instagram Account")
+        print("3. Update Proxies from GitHub")
+        print("0. Keluar")
         
-        create_instagram_account(gm_user, gm_pass, ig_pw, f_name, ig_un)
-    
-    else:
-        print("Selesai.")
+        choice = input("\nPilih menu (0-3): ")
+        
+        if choice == "1":
+            u = input("Username IG: ")
+            p = input("Password IG: ")
+            t = input("Target Username: ")
+            run_login_follow(u, p, t)
+        
+        elif choice == "2":
+            print("\n--- Setup Create Account ---")
+            gm_user = input("Gmail Email: ")
+            gm_pass = input("Gmail App Password: ")
+            ig_pw = input("Set Password IG Baru: ")
+            f_name = input("Nama Lengkap: ")
+            ig_un = input("Username IG Baru: ")
+            
+            create_instagram_account(gm_user, gm_pass, ig_pw, f_name, ig_un)
+        
+        elif choice == "3":
+            PROXIES = update_proxies_from_github()
+            
+        elif choice == "0":
+            print("Selesai.")
+            break
+        else:
+            print("[!] Pilihan tidak valid.")
