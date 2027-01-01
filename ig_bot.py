@@ -16,6 +16,12 @@ PROXY_FILE = "proxies.txt"
 # PetaniProxy local gateway - ganti dari GitHub proxy list
 GITHUB_PROXY_URL = "http://127.0.0.1:8888"
 
+# --- KONFIGURASI CDP (Chrome Remote Debugging) ---
+# Jika True, connect ke existing Chrome Profile 10 (sudah login Instagram)
+# Jika False, launch browser baru
+USE_CDP = False  # Set ke True untuk gunakan CDP
+CDP_URL = "http://localhost:9223"  # CDP endpoint (default: Chrome dengan --remote-debugging-port=9223)
+
 def test_proxy(proxy_url, timeout=10):
     """Test apakah proxy bekerja dengan request ke httpbin.org"""
     try:
@@ -155,6 +161,66 @@ def get_proxy():
     proxy_index = (ACCOUNT_COUNT // ROTATION_LIMIT) % len(PROXIES)
     return PROXIES[proxy_index]
 
+# --- HELPER: CONNECT KE CHROME VIA CDP ATAU LAUNCH BARU ---
+def get_browser_and_context(p, use_cdp=False, cdp_url=CDP_URL, proxy_config=None, user_agent=None):
+    """
+    Connect ke Chrome via CDP atau launch browser baru.
+    
+    IMPORTANT: 
+    - Jika CDP digunakan, return (browser, existing_context, should_close=False)
+      karena kita pakai context yang sudah ada (dengan cookies/login Profile 10)
+    - Jika launch baru, return (browser, new_context, should_close=True)
+    
+    Args:
+        p: playwright instance
+        use_cdp: True = connect to existing Chrome via CDP, False = launch new
+        cdp_url: CDP endpoint (e.g., http://localhost:9223)
+        proxy_config: dict dengan key 'server' untuk proxy
+        user_agent: custom user agent string
+    
+    Returns:
+        tuple: (browser, context, should_close_browser)
+    """
+    default_ua = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36"
+    
+    if use_cdp:
+        print(f"[*] Connecting ke Chrome via CDP: {cdp_url}")
+        try:
+            browser = p.chromium.connect_over_cdp(cdp_url)
+            print(f"[+] Berhasil connect ke CDP")
+            
+            # Gunakan context yang sudah ada (dengan cookies Profile 10)
+            if len(browser.contexts) > 0:
+                context = browser.contexts[0]
+                print(f"[+] Menggunakan existing context (dengan cookies Profile 10)")
+            else:
+                # Fallback: buat context baru (tapi ini tidak akan punya cookies)
+                print(f"[!] Warning: Tidak ada existing context, membuat baru (tanpa cookies)")
+                context = browser.new_context(user_agent=user_agent or default_ua)
+            
+            # JANGAN close browser (akan menutup Chrome asli)
+            return (browser, context, False)
+            
+        except Exception as e:
+            print(f"[-] Gagal connect ke CDP: {e}")
+            print(f"[*] Fallback: Launch browser baru")
+            # Fallback ke launch mode
+    
+    # Launch browser baru jika CDP gagal atau tidak aktif
+    print(f"[*] Launch Chromium baru (headless=True)...")
+    browser = p.chromium.launch(
+        headless=True, 
+        proxy=proxy_config,
+        ignore_default_args=["--enable-automation"]
+    )
+    context = browser.new_context(
+        user_agent=user_agent or default_ua,
+        ignore_https_errors=True
+    )
+    
+    # Harus close browser karena kita yang launch
+    return (browser, context, True)
+
 # --- UTILS UNTUK DATA ACAK ---
 def generate_random_username(email_user):
     name_part = email_user.split('@')[0]
@@ -186,10 +252,8 @@ def get_instagram_otp(email_user, email_pass, browser_context=None, timeout=120)
     
     with sync_playwright() as p:
         try:
-            browser = p.chromium.launch(headless=True)
-            context = browser.new_context(
-                user_agent="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36"
-            )
+            # Gunakan CDP jika USE_CDP=True untuk Gmail jg
+            browser, context, should_close = get_browser_and_context(p, use_cdp=USE_CDP, cdp_url=CDP_URL)
             page = context.new_page()
             
             # Buka Gmail
@@ -312,7 +376,8 @@ def get_instagram_otp(email_user, email_pass, browser_context=None, timeout=120)
             
             page.close()
             context.close()
-            browser.close()
+            if should_close:
+                browser.close()
             
             if otp_code:
                 print(f"[✓] OTP berhasil diambil: {otp_code}")
@@ -330,10 +395,8 @@ def get_instagram_otp(email_user, email_pass, browser_context=None, timeout=120)
 # --- FLOW 1: LOGIN & FOLLOW ---
 def run_login_follow(username, password, target_user):
     with sync_playwright() as p:
-        browser = p.chromium.launch(headless=False)
-        context = browser.new_context(
-            user_agent="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
-        )
+        # Gunakan get_browser_and_context helper
+        browser, context, should_close = get_browser_and_context(p, use_cdp=USE_CDP, cdp_url=CDP_URL)
         page = context.new_page()
         try:
             print("[*] Membuka Instagram...")
@@ -361,7 +424,8 @@ def run_login_follow(username, password, target_user):
             print(f"[-] Error: {e}")
             page.screenshot(path="login_error.png")
         finally:
-            browser.close()
+            if should_close:
+                browser.close()
 
 # --- FLOW 2: CREATE ACCOUNT ---
 def create_instagram_account(email_user, email_pass, ig_password, full_name, ig_username=None):
@@ -381,10 +445,13 @@ def create_instagram_account(email_user, email_pass, ig_password, full_name, ig_
     attempt = 0
 
     with sync_playwright() as p:
-        browser = p.chromium.launch(headless=True, proxy=proxy_config, ignore_default_args=["--enable-automation"])
-        context = browser.new_context(
-            user_agent="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36",
-            ignore_https_errors=True
+        # Gunakan CDP jika USE_CDP=True, fallback ke launch baru
+        browser, context, should_close = get_browser_and_context(
+            p, 
+            use_cdp=USE_CDP, 
+            cdp_url=CDP_URL, 
+            proxy_config=proxy_config,
+            user_agent="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36"
         )
         page = context.new_page()
         
@@ -792,7 +859,8 @@ def create_instagram_account(email_user, email_pass, ig_password, full_name, ig_
                 page.screenshot(path="create_error.png")
             except: pass
         finally:
-            browser.close()
+            if should_close:
+                browser.close()
 
 # --- MAIN AUTO-RUN DARI ARGUMEN ATAU INTERAKTIF ---
 if __name__ == "__main__":
